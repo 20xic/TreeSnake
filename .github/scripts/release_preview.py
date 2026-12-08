@@ -5,34 +5,22 @@ from pathlib import Path
 
 from commitizen.version_increment import VersionIncrement
 from packaging.version import Version
-from release_increment import PRERELEASE_STAGES, increment_since, requested_stage
+from release_increment import increment_since
+from release_rules import (
+    PRERELEASE_STAGES,
+    git_output,
+    is_ancestor,
+    preview_tags,
+    requested_stage,
+)
 
 STABLE_REF = "refs/remotes/origin/main"
 
 
-def git_output(*args: str) -> str:
-    return subprocess.check_output(["git", *args], encoding="utf-8").rstrip("\n")
-
-
 def latest_preview() -> tuple[Version, str] | None:
-    # Preview tags point to a release commit whose parent is the source on next.
-    records = git_output(
-        "tag", "--list", "v*", "--format=%(refname:strip=2)%09%(*parent)%09%(*subject)"
-    )
-    candidates = []
-    for record in records.splitlines():
-        tag, parent, subject = record.split("\t", 2)
-        if subject == f"chore(release): publish {tag} from next":
-            candidates.append((Version(tag), parent))
-
-    for version, parent in sorted(candidates, reverse=True):
-        ancestor = subprocess.run(
-            ["git", "merge-base", "--is-ancestor", parent, "HEAD"], check=False
-        )
-        if ancestor.returncode == 0:
+    for version, _, parent in preview_tags():
+        if is_ancestor(parent):
             return version, parent
-        if ancestor.returncode != 1:
-            raise subprocess.CalledProcessError(ancestor.returncode, ancestor.args)
     return None
 
 
@@ -77,12 +65,17 @@ def main() -> None:
             "version"
         ]
     )
-    if previous and previous[0] > stable:
+    increment = increment_since(STABLE_REF)
+    base_bump = "major" if increment == VersionIncrement.MAJOR else "minor"
+    target = preview_version(stable, base_bump, stage)
+    if (
+        previous
+        and previous[0] > stable
+        and Version(Version(target).base_version) <= Version(previous[0].base_version)
+    ):
         print(preview_version(previous[0], stage))
     else:
-        increment = increment_since(STABLE_REF)
-        base_bump = "major" if increment == VersionIncrement.MAJOR else "minor"
-        print(preview_version(stable, base_bump, stage))
+        print(target)
 
 
 if __name__ == "__main__":

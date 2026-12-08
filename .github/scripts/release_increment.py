@@ -5,36 +5,8 @@ from commitizen import config, factory, git
 from commitizen.tags import TagRules
 from commitizen.version_increment import VersionIncrement
 from commitizen.version_schemes import get_version_scheme
-
-RELEASE_STAGES = {"alpha", "beta", "rc", "dev", "stable", "post"}
-PRERELEASE_STAGES = {"alpha", "beta", "rc", "dev"}
-
-
-def requested_stage(*revisions: str) -> str | None:
-    trailers = subprocess.run(
-        [
-            "git",
-            "log",
-            "--topo-order",
-            "--format=%(trailers:key=Release-Stage,unfold,separator=%x1f)",
-            *revisions,
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-    ).stdout
-    for commit_trailers in trailers.splitlines():
-        if commit_trailers:
-            trailer = commit_trailers.rsplit("\x1f", 1)[-1]
-            stage = trailer.partition(":")[2].strip().lower()
-            if stage not in RELEASE_STAGES:
-                allowed = ", ".join(sorted(RELEASE_STAGES))
-                raise SystemExit(
-                    f"Invalid Release-Stage {stage!r}. Expected {allowed}."
-                )
-            return stage
-    return None
+from packaging.version import Version
+from release_rules import PRERELEASE_STAGES, promotion_candidate, requested_stage
 
 
 def increment_since(start: str | None) -> VersionIncrement:
@@ -62,24 +34,41 @@ def main(version: str) -> None:
     rules = TagRules.from_settings(cfg.settings)
     current = get_version_scheme(cfg.settings)(version)
     tag = rules.find_tag_for(git.get_tags(reachable_only=True), current)
-    stage = requested_stage("--first-parent", f"{tag.name}..HEAD" if tag else "HEAD")
+    previous_tag = tag.name if tag else None
+    revision_range = f"{previous_tag}..HEAD" if previous_tag else "HEAD"
+    stage = requested_stage("--first-parent", revision_range)
     if stage in PRERELEASE_STAGES:
         raise SystemExit(f"Release-Stage: {stage} is published from next.")
 
+    increment = increment_since(previous_tag)
     if current.is_prerelease:
         if stage == "post":
             raise SystemExit("Release-Stage: post requires a stable version.")
-        if stage == "stable":
-            print(stage)
+        bump = "stable" if stage == "stable" else None
+    elif stage == "post":
+        if increment:
+            raise SystemExit(
+                f"Release-Stage: post conflicts with a {increment.name.lower()} bump."
+            )
+        bump = stage
+    else:
+        bump = increment.name.lower() if increment else None
+
+    candidate = promotion_candidate(previous_tag, revision_range, Version(version))
+    if not bump:
+        if candidate:
+            raise SystemExit(
+                f"Promotion of v{candidate} requires a stable version bump."
+            )
         return
 
-    if stage == "post":
-        print(stage)
-        return
-
-    increment = increment_since(tag.name if tag else None)
-    if increment:
-        print(increment.name.lower())
+    target = subprocess.check_output(
+        ["uv", "version", "--bump", bump, "--dry-run", "--frozen", "--short"],
+        encoding="utf-8",
+    ).strip()
+    if candidate and Version(target) != Version(candidate.base_version):
+        raise SystemExit(f"Candidate v{candidate} cannot be promoted as v{target}.")
+    print(target)
 
 
 if __name__ == "__main__":

@@ -279,7 +279,8 @@ since the current version's tag. `fix`, `perf`, and `refactor` trigger a patch,
 `feat` triggers a minor release, and `BREAKING CHANGE` or `!` triggers a major
 release. CI uses `uv version` to update `pyproject.toml` and `uv.lock`, generates
 `CHANGELOG.md` with Commitizen, and pushes the release commit and tag together.
-`Release-Stage: post` publishes a post-release such as `v0.5.3.post1`.
+`Release-Stage: post` publishes a post-release such as `v0.5.3.post1` when the
+range since the last release does not require a regular version bump.
 
 `next` publishes experimental builds. Add a `Release-Stage` trailer with `dev`,
 `alpha`, `beta`, or `rc` to a Conventional Commit on `next`. The most recent
@@ -292,19 +293,19 @@ git commit -m 'feat(scan): add a new output format' --trailer 'Release-Stage: al
 
 The first experimental build targets the next minor version from `main`, or
 the next major version if the changes include a breaking change. Subsequent
-trailers advance the same version, for example `v0.6.0a2` or `v0.6.0rc1`. The
-tag records the release commit with the exact version and lockfile. The `next`
-branch contains the source commits. Pushes without a stage still run CI and
-build the binaries. GitHub marks experimental releases as prereleases, and
+trailers advance that version, for example `v0.6.0a2` or `v0.6.0rc1`. A new
+breaking change can raise the target to a major release. The tag records the
+release commit with the exact version and lockfile. The `next` branch contains
+the source commits. Pushes without a release run CI, and PyInstaller builds
+binaries for tagged releases. GitHub marks experimental releases as prereleases, and
 TreeSnake's update checker continues to use the latest stable release.
 
-Merge stable fixes from `main` into `next` as needed. When the experimental
-version is ready, merge the relevant code into `main` through a pull request.
-A Conventional Commit such as `feat: release the new output format` selects
-the stable minor version. For squash merges, use the Conventional Commit as
-the title and leave the experimental trailer out of the squash message. After
-`main` reaches the tested version, the next stage request starts a new version
-series.
+Merge stable fixes from `main` into `next` as needed. When promoting a release
+candidate, a regular merge lets CI find the candidate from its source commit.
+For a squash merge, use a Conventional Commit title and add a trailer such as
+`Release-Candidate: v0.6.0rc1` to the squash message. CI checks the stable
+version calculated from the commits against the candidate's base version. After
+`main` reaches the tested version, the next stage request starts a new series.
 
 Use `uv version --short` to print the current version or
 `uv version --bump patch --dry-run` to preview a local bump.
