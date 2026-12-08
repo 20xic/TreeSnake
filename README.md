@@ -242,10 +242,10 @@ exclude_content_dirs = []
 exclude_content_files = ["*.log", "*.lock"]
 ```
 
-`--fmt`, `--output`, `--out-file`, and `--gitignore` override their individual
-settings. Supplying a CLI include, exclude, or limit option replaces the scan
-filters from the config as a group. `--only-tree` applies on top of the selected
-filters.
+Each CLI option overrides its corresponding setting. For example,
+`--exclude-file` replaces the configured `exclude_files` list and keeps
+`exclude_dirs`. When enabled, `.gitignore` adds to the resulting file and
+directory exclusions. `--only-tree` applies those filters and skips file contents.
 
 Supported formats: `.env`, `.yml`, `.yaml`, `.toml`, `.json`.
 

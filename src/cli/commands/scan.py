@@ -137,7 +137,7 @@ def scan(
             "--config",
             "-c",
             help="Path to a config file (.env / .json / .yml / .toml). "
-            "CLI options override values from the config.",
+            "Each CLI option overrides its corresponding config setting.",
         ),
     ] = None,
     exclude_dirs: Annotated[
@@ -207,11 +207,9 @@ def scan(
         typer.Option(
             "--gitignore/--no-gitignore",
             help=(
-                "Automatically exclude patterns from the project's .gitignore "
-                "(merged additively with --exclude-dir/--exclude-file and any "
-                "config file — nothing you've explicitly excluded gets un-excluded). "
-                "Overrides the config file's use_gitignore if set there; "
-                "defaults to enabled when neither specifies it."
+                "Add patterns from the project's .gitignore to the resolved file and "
+                "directory exclusions. Overrides use_gitignore in the config. "
+                "Enabled by default when unset on the CLI and in the config."
             ),
         ),
     ] = None,

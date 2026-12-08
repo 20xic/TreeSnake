@@ -3,8 +3,8 @@
 Чистые функции без Typer — правила приоритетов тестируются напрямую.
 
 Приоритеты:
-- фильтры (`exclude_*`/`include_*`/`max_*`) — всё или ничего: если задан
-  хоть один CLI-фильтр, блок `config` из файла игнорируется целиком;
+- каждый заданный CLI-фильтр (`exclude_*`/`include_*`/`max_*`) заменяет
+  соответствующее поле блока `config`;
 - `--only-tree` — не фильтр, а модификатор: добавляет `*` в
   `exclude_content_files` поверх того, что получилось;
 - `--fmt`, `--output`, `--out-file`, `--gitignore` — каждый по отдельности
@@ -35,28 +35,13 @@ class CliFilters:
     max_depth: int | None = None
     max_file_size: int | None = None
 
-    def any_set(self) -> bool:
-        return bool(
-            self.exclude_dirs
-            or self.exclude_files
-            or self.exclude_content_dirs
-            or self.exclude_content_files
-            or self.include_dirs
-            or self.include_files
-            or self.max_depth is not None
-            or self.max_file_size is not None
-        )
-
     def to_config(self) -> ScanConfig:
         return build_config(
-            exclude_dirs=self.exclude_dirs,
-            exclude_files=self.exclude_files,
-            exclude_content_dirs=self.exclude_content_dirs,
-            exclude_content_files=self.exclude_content_files,
-            include_dirs=self.include_dirs,
-            include_files=self.include_files,
-            max_depth=self.max_depth,
-            max_file_size=self.max_file_size,
+            **{
+                name: value
+                for name, value in vars(self).items()
+                if value is not None and value != []
+            }
         )
 
 
@@ -76,12 +61,9 @@ def resolve_scan_config(
     use_gitignore: bool | None,
     project_root: Path,
 ) -> ScanConfig:
-    if filters.any_set():
-        scan_config = filters.to_config()
-    elif template is not None:
-        scan_config = template.config
-    else:
-        scan_config = ScanConfig()
+    base_config = template.config if template is not None else ScanConfig()
+    overrides = filters.to_config().model_dump(exclude_unset=True)
+    scan_config = base_config.model_copy(update=overrides)
 
     if only_tree:
         scan_config = scan_config.model_copy(

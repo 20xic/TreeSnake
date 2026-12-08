@@ -129,3 +129,63 @@ class TestScanUseGitignoreResolution:
 
         assert result.exit_code == 0
         assert _subdir_names(result.stdout) == {"src", "secret_stuff"}
+
+    @pytest.mark.parametrize("gitignore_flag", ["--gitignore", "--no-gitignore"])
+    @pytest.mark.parametrize("only_tree", [False, True])
+    def test_filter_override_with_gitignore_and_only_tree(
+        self, tmp_path, gitignore_flag, only_tree
+    ):
+        self._make_project(tmp_path)
+        (tmp_path / "generated").mkdir()
+        for name in ("config.log", "cli.log", "ignored.log"):
+            (tmp_path / name).write_text("hello", encoding="utf-8")
+        (tmp_path / ".gitignore").write_text(
+            "secret_stuff/\nignored.log\n", encoding="utf-8"
+        )
+        use_gitignore = gitignore_flag == "--gitignore"
+        config = tmp_path / "treesnake.json"
+        config.write_text(
+            json.dumps(
+                {
+                    "config": {
+                        "exclude_dirs": ["generated"],
+                        "exclude_files": ["config.log"],
+                    },
+                    "use_gitignore": not use_gitignore,
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        args = [
+            "scan",
+            str(tmp_path),
+            "-c",
+            str(config),
+            "--exclude-file",
+            "cli.log",
+            gitignore_flag,
+            "--fmt",
+            "json",
+            "--output",
+            "stdout",
+        ]
+        if only_tree:
+            args.append("--only-tree")
+        result = runner.invoke(app, args)
+
+        assert result.exit_code == 0
+        data = json.loads(result.stdout)
+        directories = {
+            directory["name"]: directory for directory in data["subdirectories"]
+        }
+        assert directories.keys() == (
+            {"src"} if use_gitignore else {"src", "secret_stuff"}
+        )
+        files = {file["name"] for file in data["files"]}
+        assert "config.log" in files
+        assert "cli.log" not in files
+        assert ("ignored.log" in files) == (not use_gitignore)
+        main_file = directories["src"]["files"][0]
+        assert main_file["name"] == "main.py"
+        assert main_file["content"] == ("" if only_tree else "print(1)")

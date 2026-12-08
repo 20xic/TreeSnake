@@ -35,22 +35,30 @@ class TestResolveOptions:
         assert options.output == OutputDest.file
         assert options.out_file == Path("out.txt")
 
-    def test_any_cli_filter_discards_template_filter_block(self, tmp_path, template):
+    @pytest.mark.parametrize("field", ["max_depth", "max_file_size"])
+    def test_cli_limit_overrides_only_its_field(self, tmp_path, template, field):
+        template.config.max_depth = 4
+        template.config.max_file_size = 100
+
         options = resolve_options(
-            template, CliFilters(max_depth=2), project_root=tmp_path
+            template, CliFilters(**{field: 0}), project_root=tmp_path
         )
 
-        assert options.scan_config.exclude_dirs == []
-        assert options.scan_config.max_depth == 2
-        # но не-фильтровые поля из шаблона остаются
+        assert options.scan_config == template.config.model_copy(update={field: 0})
         assert options.fmt == OutputFormat.llm
 
-    def test_cli_lists_are_split_on_whitespace(self, tmp_path):
+    def test_cli_list_replaces_configured_list_and_splits_on_whitespace(
+        self, tmp_path, template
+    ):
+        template.config.exclude_dirs = ["custom directory"]
         options = resolve_options(
-            None, CliFilters(exclude_dirs=[".git venv"]), project_root=tmp_path
+            template,
+            CliFilters(exclude_files=["*.bak *.tmp", "cache.db"]),
+            project_root=tmp_path,
         )
 
-        assert options.scan_config.exclude_dirs == [".git", "venv"]
+        assert options.scan_config.exclude_files == ["*.bak", "*.tmp", "cache.db"]
+        assert options.scan_config.exclude_dirs == ["custom directory"]
 
     def test_only_tree_keeps_template_filters(self, tmp_path, template):
         options = resolve_options(
