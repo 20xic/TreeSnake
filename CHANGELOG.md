@@ -1,7 +1,7 @@
 # Changelog
 
 All notable changes to this project will be documented in this file.
-Entries are generated from [Conventional Commits](https://www.conventionalcommits.org/) by `cz bump`.
+Entries are generated from [Conventional Commits](https://www.conventionalcommits.org/) by Commitizen.
 
 ## v0.5.3 (2026-09-20)
 

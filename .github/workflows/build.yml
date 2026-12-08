@@ -18,51 +18,75 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   bump:
-    # Автоинкремент версии по Conventional Commits: fix -> patch, feat -> minor,
-    # BREAKING CHANGE -> major. Правит pyproject.toml и CHANGELOG.md, создаёт
-    # коммит и тег v<version>, пушит в main. Пуш от GITHUB_TOKEN не запускает
-    # workflow повторно, так что петли нет.
+    # Commitizen определяет тип изменения по коммитам, uv обновляет версию.
+    # Пуш от GITHUB_TOKEN не запускает этот workflow повторно.
     needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: write
     outputs:
       ref: ${{ steps.bump.outputs.ref }}
+      tag: ${{ steps.bump.outputs.tag }}
+      prerelease: ${{ steps.bump.outputs.prerelease }}
 
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: "0.13.9"
           python-version: "3.12"
-
-      - name: Install commitizen
-        run: pip install "commitizen>=4.18.0,<5.0.0"
+          enable-cache: true
 
       - name: Bump version
         id: bump
+        shell: bash
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          set +e
-          cz bump --yes --changelog
-          rc=$?
-          set -e
-
-          # 3 = NO_COMMITS_FOUND, 21 = NO_INCREMENT (только chore/docs/... коммиты)
-          if [ "$rc" -eq 3 ] || [ "$rc" -eq 21 ]; then
-            echo "Nothing to bump"
-            echo "ref=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          current_version=$(uv version --short)
+          plan=$(uv run --locked python .github/scripts/release_increment.py "$current_version")
+          ref=$(git rev-parse HEAD)
+          if [[ -z "$plan" ]]; then
+            echo "No release requested for these commits"
+            printf 'ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
             exit 0
-          elif [ "$rc" -ne 0 ]; then
-            exit "$rc"
           fi
 
-          git push --follow-tags origin HEAD:main
-          echo "ref=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          read -r -a bumps <<< "$plan"
+          bump_args=()
+          for bump in "${bumps[@]}"; do
+            bump_args+=(--bump "$bump")
+          done
+          prerelease=false
+          case "${bumps[-1]}" in
+            alpha|beta|rc|dev) prerelease=true ;;
+          esac
+
+          version=$(uv version "${bump_args[@]}" --dry-run --no-sync --short)
+          tag="v$version"
+          message="chore(release): bump version $current_version → $version"
+
+          # При повторном запуске используем уже опубликованный релизный коммит.
+          if tagged_ref=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}"); then
+            if [[ $(git rev-parse "$tagged_ref^") != "$ref" || $(git log -1 --format=%s "$tagged_ref") != "$message" ]]; then
+              echo "Tag $tag already belongs to a different release commit" >&2
+              exit 1
+            fi
+            ref="$tagged_ref"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+            uv version "${bump_args[@]}" --no-sync
+            uv run --locked python .github/scripts/release_changelog.py "$tag"
+            git add pyproject.toml uv.lock CHANGELOG.md
+            git commit -m "$message"
+            git tag -a "$tag" -m "$message"
+            git push --atomic origin HEAD:refs/heads/main "refs/tags/$tag"
+            ref=$(git rev-parse HEAD)
+          fi
+          printf 'ref=%s\ntag=%s\nprerelease=%s\n' "$ref" "$tag" "$prerelease" >> "$GITHUB_OUTPUT"
 
   build:
     needs: bump
@@ -86,18 +110,14 @@ jobs:
         with:
           ref: ${{ needs.bump.outputs.ref }}
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
+          version: "0.13.9"
           python-version: "3.12"
-          cache: pip
-          cache-dependency-path: pyproject.toml
-
-      - name: Install dependencies
-        run: pip install -e ".[dev]"
+          enable-cache: true
 
       - name: Build
-        run: python build.py
+        run: uv run --locked python build.py
 
       - name: Rename artifact (macOS/Linux)
         if: matrix.os != 'windows-latest'
@@ -118,6 +138,7 @@ jobs:
 
   release:
     needs: [bump, build]
+    if: needs.bump.outputs.tag != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -128,19 +149,13 @@ jobs:
         with:
           ref: ${{ needs.bump.outputs.ref }}
 
-      - name: Read version from pyproject.toml
-        id: version
-        run: |
-          VERSION=$(python3 -c "import tomllib; f=open('pyproject.toml','rb'); d=tomllib.load(f); print(d['project']['version'])")
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-          echo "tag=v$VERSION" >> $GITHUB_OUTPUT
-
       - name: Check if release already exists
         id: release_check
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.bump.outputs.tag }}
         run: |
-          if gh release view "${{ steps.version.outputs.tag }}" --repo "${{ github.repository }}" > /dev/null 2>&1; then
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "exists=true" >> $GITHUB_OUTPUT
           else
             echo "exists=false" >> $GITHUB_OUTPUT
@@ -156,10 +171,11 @@ jobs:
         if: steps.release_check.outputs.exists == 'false'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.version.outputs.tag }}
-          name: treesnake ${{ steps.version.outputs.tag }}
+          tag_name: ${{ needs.bump.outputs.tag }}
+          name: treesnake ${{ needs.bump.outputs.tag }}
+          target_commitish: ${{ needs.bump.outputs.ref }}
           draft: false
-          prerelease: false
+          prerelease: ${{ needs.bump.outputs.prerelease }}
           generate_release_notes: true
           files: |
             dist/treesnake.exe/treesnake.exe

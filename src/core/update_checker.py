@@ -4,40 +4,19 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from packaging.version import InvalidVersion, Version
+
 GITHUB_RELEASES_URL = "https://api.github.com/repos/20xic/treesnake/releases/latest"
 DEFAULT_CACHE_PATH = Path.home() / ".treesnake" / "update_check.json"
 CACHE_TTL_SECONDS = 24 * 60 * 60
 REQUEST_TIMEOUT_SECONDS = 2
 
 
-def _parse_version(version: str) -> tuple[int, ...]:
-    """Parses a dotted version string into a tuple of ints for comparison.
-
-    Best-effort: non-numeric prefixes within a segment (e.g. "1.0.0-rc1")
-    are truncated at the first non-digit character. Missing/garbage
-    segments become 0 rather than raising, since version strings come
-    from an external API (GitHub tag names) and may not be well-formed.
-    """
-    parts = []
-    for segment in version.strip().lstrip("v").split("."):
-        digits = ""
-        for char in segment:
-            if char.isdigit():
-                digits += char
-            else:
-                break
-        parts.append(int(digits) if digits else 0)
-    return tuple(parts)
-
-
 def _is_newer(candidate: str, baseline: str) -> bool:
-    """True if `candidate` version is strictly greater than `baseline`."""
-    a = _parse_version(candidate)
-    b = _parse_version(baseline)
-    length = max(len(a), len(b))
-    a = a + (0,) * (length - len(a))
-    b = b + (0,) * (length - len(b))
-    return a > b
+    try:
+        return Version(candidate) > Version(baseline)
+    except InvalidVersion:
+        return False
 
 
 class UpdateChecker:

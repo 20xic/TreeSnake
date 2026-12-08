@@ -64,10 +64,12 @@ Grab the latest binary for your platform from [Releases](https://github.com/20xi
 
 ### From source
 
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) to install the CLI from a checkout.
+
 ```bash
-git clone https://github.com/yourname/treesnake
-cd treesnake
-pip install -e .
+git clone https://github.com/20xic/TreeSnake.git
+cd TreeSnake
+uv tool install .
 ```
 
 ## Quick start
@@ -153,7 +155,7 @@ Multiple values can be passed in a single option using spaces:
 # Minimal scan with inline filters
 treesnake scan . \
   --exclude-dir ".git venv __pycache__" \
-  --exclude-file "*.pyc .env poetry.lock" \
+  --exclude-file "*.pyc .env uv.lock" \
   --fmt llm \
   --output clipboard
 
@@ -219,7 +221,7 @@ out_file = "context.txt"
 
 [config]
 exclude_dirs = [".git", "venv", "__pycache__", "dist", "build"]
-exclude_files = [".env", "*.pyc", "poetry.lock", "*.exe"]
+exclude_files = [".env", "*.pyc", "uv.lock", "*.exe"]
 exclude_content_dirs = []
 exclude_content_files = ["*.log", "*.lock"]
 ```
@@ -238,11 +240,10 @@ Supported formats: `.env`, `.yml`, `.yaml`, `.toml`, `.json`.
 
 ## Building from source
 
-Requires Python 3.11+ and PyInstaller:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/). The project supports Python 3.12–3.14.
 
 ```bash
-pip install -e ".[dev]"
-python build.py
+uv run --locked python build.py
 ```
 
 Output binary will be at `dist/treesnake` (or `dist/treesnake.exe` on Windows).
@@ -250,24 +251,21 @@ Output binary will be at `dist/treesnake` (or `dist/treesnake.exe` on Windows).
 ## Development
 
 ```bash
-# Install with dev dependencies
-pip install -e ".[dev]"
-
-# Generate src/cli/_version.py (required once after a fresh clone)
-python build.py --version-only
+# Sync the local environment, including development dependencies
+uv sync --locked
 
 # Run tests
-pytest
+uv run --locked pytest
 
 # Lint and format
-ruff check .
-ruff format .
+uv run --locked ruff check .
+uv run --locked ruff format .
 
 # Install git hooks (ruff on commit, commit message check)
-pre-commit install --hook-type pre-commit --hook-type commit-msg
+uv run --locked pre-commit install --hook-type pre-commit --hook-type commit-msg
 
 # Run from source
-python src/main.py scan .
+uv run --locked treesnake scan .
 ```
 
 ### Commits and releases
@@ -276,11 +274,33 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 (`feat(scan): ...`, `fix(formatter): ...`, `docs: ...`) and are checked by
 `cz check` in CI and by the `commit-msg` hook locally.
 
-Releases are automatic. On every push to `main`, CI runs the tests and then
-`cz bump` computes the next version from the commits since the last tag
-(`fix` → patch, `feat` → minor, `BREAKING CHANGE` → major), updates
-`pyproject.toml` and `CHANGELOG.md`, pushes the tag, builds the binaries and
-publishes a GitHub release. Never bump the version by hand.
+Releases are automatic. After CI passes on `main`, Commitizen reads the commits
+since the current version's tag. `fix`, `perf`, and `refactor` trigger a patch,
+`feat` triggers a minor release, and `BREAKING CHANGE` or `!` triggers a major
+release. `uv version --bump` updates `pyproject.toml` and `uv.lock`, and
+Commitizen updates `CHANGELOG.md`. CI pushes the release commit and its tag
+together, builds the binaries, and publishes them on GitHub.
+
+To choose a release stage, add a `Release-Stage` Git trailer to a Conventional
+Commit that reaches `main`. The most recent stage trailer since the last version
+tag takes precedence. For example, from `0.5.3` this commit starts `v0.6.0a1`.
+
+```bash
+git commit -m 'feat(scan): add a new output format' --trailer 'Release-Stage: alpha'
+```
+
+The supported stages are `dev`, `alpha`, `beta`, `rc`, `stable`, and `post`.
+The first prerelease uses the major, minor, or patch bump inferred from the
+commits, with patch as the default. During a prerelease, pushes without a stage
+still run CI and build the binaries. A new stage trailer advances the same
+target version, such as `v0.6.0a2` for a second `alpha`, `v0.6.0rc1` for `rc`, or
+`v0.6.0` for `stable`. A `chore(release)` commit can carry the trailer even when
+it has no feature or fix. GitHub marks `dev`, `alpha`, `beta`, and `rc` as
+prereleases. `post` follows a stable release and increments only the `.postN`
+suffix.
+
+Use `uv version --short` to print the current version or
+`uv version --bump patch --dry-run` to preview a local bump.
 
 ## License
 

@@ -52,6 +52,22 @@ class TestUpdateChecker:
 
         assert checker.has_update() is True
 
+    @pytest.mark.parametrize(
+        ("current", "latest", "has_update"),
+        [
+            ("0.6.0rc1", "0.6.0", True),
+            ("0.6.0.dev1", "0.6.0", True),
+            ("0.6.0", "0.6.0.post1", True),
+            ("0.6.0", "0.6.0rc1", False),
+            ("0.6.0", "invalid-tag", False),
+        ],
+    )
+    def test_orders_release_stages(self, cache_path, current, latest, has_update):
+        checker = UpdateChecker(current, cache_path=cache_path)
+        checker.latest_version = latest
+
+        assert checker.has_update() is has_update
+
     def test_no_update_before_check(self, cache_path):
         checker = UpdateChecker("1.0.0", cache_path=cache_path)
 

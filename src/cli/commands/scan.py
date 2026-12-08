@@ -5,7 +5,7 @@ from typing import Annotated
 import typer
 from rich.console import Console
 
-from cli._version import __version__
+from cli.version import __version__
 from core.config_discovery import ConfigDiscovery
 from core.config_reader import ConfigReader
 from core.scanner import BaseScanner

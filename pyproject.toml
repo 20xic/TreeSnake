@@ -5,7 +5,8 @@ description = "TreeSnake — A utility for scanning and documenting project stru
 authors = [
     {name = "twentyxic", email = "twenty.xic@yandex.ru"}
 ]
-license = {text = "MIT License"}
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12, <3.15"
 dependencies = [
     "pydantic>=2.12.5,<3.0.0",
@@ -13,14 +14,15 @@ dependencies = [
     "rich>=14.3.2,<15.0.0",
     "python-dotenv>=1.0.0,<2.0.0",
     "pyyaml>=6.0.0,<7.0.0",
+    "packaging>=26.0,<27.0",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
     "pyinstaller>=6.0.0,<7.0.0",
     "pytest>=9.0.0,<10.0.0",
     "ruff>=0.16.0,<0.17.0",
-    "commitizen>=4.18.0,<5.0.0",
+    "commitizen>=4.20.1,<5.0.0",
     "pre-commit>=4.0.0,<5.0.0",
 ]
 
@@ -28,16 +30,12 @@ dev = [
 treesnake = "cli.app:main"
 
 [build-system]
-requires = ["poetry-core>=2.0.0,<3.0.0"]
-build-backend = "poetry.core.masonry.api"
+requires = ["uv_build>=0.13.9,<0.14"]
+build-backend = "uv_build"
 
-[tool.poetry]
-packages = [
-    { include = "cli", from = "src" },
-    { include = "core", from = "src" },
-    { include = "models", from = "src" },
-    { include = "utils", from = "src" },
-]
+[tool.uv.build-backend]
+module-name = ["cli", "core", "models", "utils"]
+source-exclude = ["src/cli/_version.py"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -70,7 +68,5 @@ name = "cz_conventional_commits"
 version_provider = "pep621"
 version_scheme = "pep440"
 tag_format = "v$version"
-bump_message = "chore(release): bump version $current_version → $new_version"
-update_changelog_on_bump = true
 changelog_incremental = true
 changelog_file = "CHANGELOG.md"
