@@ -84,8 +84,22 @@ def load_template(config: Path | None, project_root: Path) -> ScanTemplate | Non
 
 def run_pipeline(path: Path, options: ScanOptions) -> tuple[ScanResult, float]:
     """scan -> format -> write. Возвращает результат скана и время вывода."""
+    output_file = options.out_file if options.output == OutputDest.file else None
+    if options.output == OutputDest.file:
+        if output_file is None:
+            typer.echo("--out-file is required when --output=file", err=True)
+            raise typer.Exit(1)
+        try:
+            # Include newly created directories in the first scan as well as later ones.
+            output_file.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            typer.echo(f"Failed to prepare output: {exc}", err=True)
+            raise typer.Exit(1) from exc
+
     try:
-        scan_result = BaseScanner().scan(str(path), options.scan_config)
+        scan_result = BaseScanner(output_file=output_file).scan(
+            str(path), options.scan_config
+        )
     except OSError as exc:
         typer.echo(f"Scan failed: {exc}", err=True)
         raise typer.Exit(1) from exc

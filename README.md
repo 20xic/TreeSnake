@@ -97,7 +97,7 @@ treesnake scan [PATH] [OPTIONS]
 
 | Option | Short | Description |
 |--------|-------|-------------|
-| `--config PATH` | `-c` | Path to a config file. Overrides inline options. |
+| `--config PATH` | `-c` | Path to a config file. |
 | `--fmt` | `-f` | Output format: `default`, `llm`, `xml`, `json` |
 | `--output` | `-o` | Destination: `stdout`, `file`, `clipboard` |
 | `--out-file PATH` | | Output file path (required when `--output=file`) |
@@ -105,6 +105,15 @@ treesnake scan [PATH] [OPTIONS]
 | `--exclude-file` | `-ef` | Exclude a file entirely. Repeatable. |
 | `--no-content-dir` | `-ncd` | Include directory name but not its contents. Repeatable. |
 | `--no-content-file` | `-ncf` | Include file name but not its contents. Repeatable. |
+
+When writing to a file, TreeSnake excludes that path from the scan and replaces
+the previous export only after writing the new one successfully.
+
+Scans skip symbolic links inside the tree, Windows junctions, `.git`, `.ssh`,
+`.env` and `.env.*` entries, and common key filenames and extensions such as
+`id_ed25519`, `.key`, and `.pem`. Ordinary filters can still select
+`.env.example`, `.env.sample`, and `.env.template`. These defaults use names
+and extensions as their criteria.
 
 **Output formats:**
 
@@ -181,12 +190,19 @@ treesnake init [PATH] [OPTIONS]
 
 | Option | Short | Description |
 |--------|-------|-------------|
-| `--fmt` | `-f` | Config format: `env`, `json`, `yaml`, `toml` (default: `env`) |
+| `--fmt` | `-f` | Config format: `env`, `json`, `yaml`, `yml`, `toml` (default: `json`) |
+| `--force` | | Write the selected format even if a config already exists. |
+| `--gitignore` / `--no-gitignore` | | Set whether scans use `.gitignore` in the generated config. |
+| `--update-gitignore` | | Add TreeSnake entries to the project's `.gitignore`. |
+
+`init` preserves an existing config by default. Keep the generated config in
+version control when you want to share scan settings with the team.
 
 ```bash
-treesnake init .                  # creates .env.treesnake
-treesnake init . --fmt toml       # creates treesnake.toml
-treesnake init ./myproject --fmt yaml
+treesnake init .                             # creates treesnake.json
+treesnake init ./myproject --fmt toml         # creates treesnake.toml in an existing directory
+treesnake init . --force                     # rewrites treesnake.json
+treesnake init . --update-gitignore          # adds entries to .gitignore
 ```
 
 ---
@@ -215,8 +231,8 @@ treesnake art
 Run `treesnake init . --fmt toml` to generate a config file, then edit it:
 
 ```toml
-mode = "--llm"
-output = "--file"
+mode = "llm"
+output = "file"
 out_file = "context.txt"
 
 [config]
@@ -226,7 +242,10 @@ exclude_content_dirs = []
 exclude_content_files = ["*.log", "*.lock"]
 ```
 
-All fields in the config can be overridden from the CLI — CLI options always take precedence.
+`--fmt`, `--output`, `--out-file`, and `--gitignore` override their individual
+settings. Supplying a CLI include, exclude, or limit option replaces the scan
+filters from the config as a group. `--only-tree` applies on top of the selected
+filters.
 
 Supported formats: `.env`, `.yml`, `.yaml`, `.toml`, `.json`.
 

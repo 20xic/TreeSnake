@@ -18,7 +18,7 @@ class ConfigDiscovery:
         for directory in (current, *current.parents):
             for name in CANDIDATE_NAMES:
                 candidate = directory / name
-                if candidate.is_file():
+                if not candidate.is_symlink() and candidate.is_file():
                     return str(candidate)
 
         return None

@@ -3,6 +3,7 @@ from pathlib import Path
 
 import typer
 
+from core.atomic_file import atomic_text_writer
 from core.clipboard import Clipboard
 from core.formatter import (
     DefaultFormatter,
@@ -52,8 +53,7 @@ def write_output(
         if out_file is None:
             typer.echo("--out-file is required when --output=file", err=True)
             raise typer.Exit(1)
-        out_file.parent.mkdir(parents=True, exist_ok=True)
-        with open(out_file, "w", encoding="utf-8") as f:
+        with atomic_text_writer(out_file) as f:
             formatter.write(directory, f)
         typer.echo(f"Saved to {out_file}", err=True)
 
@@ -93,7 +93,7 @@ def apply_gitignore(scan_config: ScanConfig, project_root: Path) -> ScanConfig:
     same config unchanged if there's no .gitignore or it has no usable
     patterns."""
     gitignore_path = project_root / ".gitignore"
-    if not gitignore_path.is_file():
+    if gitignore_path.is_symlink() or not gitignore_path.is_file():
         return scan_config
 
     patterns = GitignoreParser().parse(str(gitignore_path))

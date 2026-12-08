@@ -1,3 +1,5 @@
+import pytest
+
 from core.config_discovery import ConfigDiscovery
 
 
@@ -81,3 +83,18 @@ class TestRegistryConsistency:
                 ConfigReader._readers_by_ext.get(name[name.rfind(".") :])
             )
             assert reader is not None, name
+
+
+def test_autodiscovery_skips_symlinked_config(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    target = tmp_path / "other.json"
+    target.write_text("{}", encoding="utf-8")
+    try:
+        (project / "treesnake.json").symlink_to(target)
+    except OSError:
+        pytest.skip("This environment does not allow creating symbolic links")
+    local_config = project / "treesnake.toml"
+    local_config.write_text("[config]\n", encoding="utf-8")
+
+    assert ConfigDiscovery().find(str(project)) == str(local_config)

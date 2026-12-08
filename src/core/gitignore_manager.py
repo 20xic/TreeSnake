@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from .atomic_file import atomic_text_writer
+
 TREESNAKE_GITIGNORE_ENTRIES = [
     "treesnake",
     "treesnake.exe",
@@ -19,16 +21,19 @@ class GitignoreManager:
     def __init__(self, gitignore_path: Path):
         self._path = gitignore_path
 
-    def update(self) -> None:
+    def update(self) -> bool:
         existing_lines = self._read()
         missing = self._find_missing(existing_lines)
 
         if not missing:
-            return
+            return False
 
         self._append(existing_lines, missing)
+        return True
 
     def _read(self) -> list[str]:
+        if self._path.is_symlink():
+            raise OSError(f"Refusing to update a symbolic link: {self._path}")
         if not self._path.exists():
             return []
         return self._path.read_text(encoding="utf-8").splitlines()
@@ -41,7 +46,5 @@ class GitignoreManager:
         needs_newline = bool(existing_lines) and existing_lines[-1].strip() != ""
         block = (["\n"] if needs_newline else []) + [_SECTION_HEADER] + missing
 
-        self._path.write_text(
-            "\n".join(existing_lines + block) + "\n",
-            encoding="utf-8",
-        )
+        with atomic_text_writer(self._path) as stream:
+            stream.write("\n".join(existing_lines + block) + "\n")

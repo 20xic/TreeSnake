@@ -1,5 +1,8 @@
 import os
 from abc import ABC, abstractmethod
+from pathlib import Path
+
+from .atomic_file import atomic_text_writer
 
 
 class ICreator(ABC):
@@ -15,9 +18,23 @@ class IContentCreator(ICreator, ABC):
 
 
 class FileCreator(IContentCreator):
+    def __init__(self, *, overwrite: bool = True):
+        self._overwrite = overwrite
+
     def create(self, path: str, content: str = "") -> None:
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(content)
+        destination = Path(path)
+        if self._overwrite:
+            with atomic_text_writer(destination) as stream:
+                stream.write(content)
+            return
+
+        stream = destination.open("x", encoding="utf-8")
+        try:
+            with stream:
+                stream.write(content)
+        except BaseException:
+            destination.unlink(missing_ok=True)
+            raise
 
 
 class DirectoryCreator(ICreator):

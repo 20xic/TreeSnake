@@ -1,13 +1,25 @@
 import os
 from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from models import Directory, File, ScanConfig, ScanResult, ScanTimer
 
+from .atomic_file import TEMP_PREFIX, TEMP_SUFFIX
 from .file_reader import FileReader, IFileReader
 from .rule import CompiledRules
 
 CONTENT_EXCLUDED = ""
+ENV_EXAMPLES = {".env.example", ".env.sample", ".env.template"}
+PRIVATE_KEY_NAMES = {
+    "id_rsa",
+    "id_dsa",
+    "id_ecdsa",
+    "id_ed25519",
+    "id_ecdsa_sk",
+    "id_ed25519_sk",
+}
+PRIVATE_KEY_SUFFIXES = (".key", ".pem", ".p12", ".pfx", ".ppk")
 
 # Чтение файлов — I/O, GIL на время open/read отпускается, поэтому пул потоков
 # даёт кратный выигрыш на холодном кэше и SSD. Значение как у stdlib-дефолта
@@ -17,6 +29,15 @@ DEFAULT_WORKERS = min(32, (os.cpu_count() or 1) + 4)
 
 def _too_large_placeholder(size: int) -> str:
     return f"[File too large: {size} bytes]"
+
+
+def _skip_entry(name: str) -> bool:
+    normalized = name.casefold()
+    return (
+        normalized in {".git", ".ssh", ".env"}
+        or (normalized.startswith(".env.") and normalized not in ENV_EXAMPLES)
+        or (normalized.startswith(TEMP_PREFIX) and normalized.endswith(TEMP_SUFFIX))
+    )
 
 
 class IScanner(ABC):
@@ -38,9 +59,14 @@ class BaseScanner(IScanner):
         self,
         file_reader: IFileReader | None = None,
         workers: int = DEFAULT_WORKERS,
+        *,
+        output_file: Path | None = None,
     ):
         self._file_reader = file_reader or FileReader()
         self._workers = max(1, workers)
+        self._output_file = (
+            os.path.normcase(output_file.resolve()) if output_file is not None else None
+        )
         # (File-заглушка в дереве, путь, размер) — заполняется на обходе
         self._pending: list[tuple[File, str, int]] = []
 
@@ -81,11 +107,15 @@ class BaseScanner(IScanner):
         files: list[File] = []
         subdirectories: list[Directory] = []
         for entry in entries:
-            if entry.is_file():
+            if _skip_entry(entry.name):
+                continue
+            if entry.is_file(follow_symlinks=False):
                 file = self._collect_file(entry, rules)
                 if file is not None:
                     files.append(file)
-            elif entry.is_dir():
+            elif entry.is_dir(follow_symlinks=False):
+                if os.name == "nt" and Path(entry.path).is_junction():
+                    continue
                 subdir = self._collect_dir(entry, rules, depth)
                 if subdir is not None:
                     subdirectories.append(subdir)
@@ -94,12 +124,17 @@ class BaseScanner(IScanner):
 
     def _collect_file(self, entry: os.DirEntry, rules: CompiledRules) -> File | None:
         name = entry.name
+        normalized = name.casefold()
+        if normalized in PRIVATE_KEY_NAMES or normalized.endswith(PRIVATE_KEY_SUFFIXES):
+            return None
+        if self._is_output_file(entry.path):
+            return None
         if rules.exclude_files.matches(name):
             return None
         if rules.include_files.rules and not rules.include_files.matches(name):
             return None
 
-        size = entry.stat().st_size
+        size = entry.stat(follow_symlinks=False).st_size
 
         if rules.exclude_content_files.matches(name):
             return File(name=name, content=CONTENT_EXCLUDED, size=size)
@@ -109,6 +144,20 @@ class BaseScanner(IScanner):
         file = File(name=name, content="", size=size)
         self._pending.append((file, entry.path, size))
         return file
+
+    def _is_output_file(self, path: str) -> bool:
+        if self._output_file is None:
+            return False
+        normalized = os.path.normcase(os.path.abspath(path))
+        if normalized == self._output_file:
+            return True
+        if normalized.casefold() != self._output_file.casefold():
+            return False
+        # A case-insensitive filesystem can expose the same path with different casing.
+        try:
+            return os.path.samefile(normalized, self._output_file)
+        except OSError:
+            return False
 
     def _read_pending(self) -> None:
         pending, self._pending = self._pending, []

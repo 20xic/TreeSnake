@@ -1,5 +1,9 @@
+import subprocess
+import sys
+
 import pytest
 
+from core.atomic_file import TEMP_PREFIX, TEMP_SUFFIX
 from core.scanner import BaseScanner
 from models import ScanConfig
 
@@ -183,6 +187,79 @@ class TestBaseScanner:
 
         assert len(result.directory.files) == 1
         assert len(result.directory.subdirectories) == 1
+
+    def test_safety_exclusions_apply_even_with_wildcard_includes(
+        self, tmp_path, scanner
+    ):
+        for directory in (".git", ".ssh", "src"):
+            (tmp_path / directory).mkdir()
+        for name in (
+            ".env",
+            ".ENV.local",
+            ".env.treesnake",
+            "id_ed25519",
+            "private.PEM",
+            f"{TEMP_PREFIX}fixture{TEMP_SUFFIX}",
+            ".env.example",
+            "id_ed25519.pub",
+        ):
+            (tmp_path / name).write_text("fixture", encoding="utf-8")
+        (tmp_path / "src" / ".git").write_text("gitdir: fixture", encoding="utf-8")
+        (tmp_path / "src" / "main.py").write_text("print(1)", encoding="utf-8")
+        config = ScanConfig(include_dirs=["*"], include_files=["*"])
+
+        result = scanner.scan(str(tmp_path), config)
+
+        assert {file.name for file in result.directory.files} == {
+            ".env.example",
+            "id_ed25519.pub",
+        }
+        assert [directory.name for directory in result.directory.subdirectories] == [
+            "src"
+        ]
+        assert [file.name for file in result.directory.subdirectories[0].files] == [
+            "main.py"
+        ]
+
+    def test_scan_skips_symlink_files_and_directories(
+        self, tmp_path, scanner, empty_config
+    ):
+        project = tmp_path / "project"
+        project.mkdir()
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        ordinary = outside / "other.txt"
+        ordinary.write_text("fixture", encoding="utf-8")
+        (project / "main.py").write_text("print(1)", encoding="utf-8")
+        try:
+            (project / "linked.txt").symlink_to(ordinary)
+            (project / "linked-dir").symlink_to(outside, target_is_directory=True)
+        except OSError:
+            pytest.skip("This environment does not allow creating symbolic links")
+
+        result = scanner.scan(str(project), empty_config)
+
+        assert [file.name for file in result.directory.files] == ["main.py"]
+        assert result.directory.subdirectories == []
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="Windows directory junctions")
+    def test_scan_skips_windows_junctions(self, tmp_path, scanner, empty_config):
+        project = tmp_path / "project"
+        project.mkdir()
+        ordinary = tmp_path / "ordinary"
+        ordinary.mkdir()
+        junction = project / "junction"
+        result = subprocess.run(
+            ["cmd.exe", "/c", "mklink", "/J", str(junction), str(ordinary)],
+            capture_output=True,
+            check=False,
+        )
+        if result.returncode:
+            pytest.skip("This environment does not allow creating junctions")
+
+        scanned = scanner.scan(str(project), empty_config)
+
+        assert scanned.directory.subdirectories == []
 
 
 class TestScanResult:
