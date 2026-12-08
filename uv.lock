@@ -763,7 +763,7 @@ wheels = [
 
 [[package]]
 name = "treesnake"
-version = "0.5.3"
+version = "0.5.4.dev2"
 source = { editable = "." }
 dependencies = [
     { name = "packaging" },
