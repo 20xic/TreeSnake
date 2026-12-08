@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from models import ScanConfig
+from models.scan_options import ScanOptions
 from models.scan_template import ScanTemplate
 
 from .types import OutputDest, OutputFormat
@@ -43,14 +44,6 @@ class CliFilters:
                 if value is not None and value != []
             }
         )
-
-
-@dataclass(frozen=True)
-class ScanOptions:
-    scan_config: ScanConfig
-    fmt: OutputFormat
-    output: OutputDest
-    out_file: Path | None
 
 
 def resolve_scan_config(

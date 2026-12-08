@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -34,6 +35,7 @@ def test_repeat_export_excludes_only_its_destination(tmp_path, monkeypatch):
 
     result = runner.invoke(app, command)
     assert result.exit_code == 0, result.output
+    assert f"Saved to {destination.relative_to(tmp_path)}" in result.stderr
     first_export = destination.read_bytes()
     result = runner.invoke(app, command)
     assert result.exit_code == 0, result.output
@@ -68,8 +70,16 @@ def test_export_respects_filesystem_casing(tmp_path):
     ) is not same_path
 
 
-@pytest.mark.parametrize("failure", ["format", "replace"])
-def test_failed_export_preserves_previous_file(tmp_path, monkeypatch, failure):
+@pytest.mark.parametrize(
+    ("failure", "expected_error"),
+    [
+        ("format", "Failed to format output: format failed"),
+        ("replace", "Failed to write output: replace failed"),
+    ],
+)
+def test_failed_export_preserves_previous_file(
+    tmp_path, monkeypatch, failure, expected_error
+):
     destination = tmp_path / "context.txt"
     original = b"previous export\n"
     destination.write_bytes(original)
@@ -83,7 +93,7 @@ def test_failed_export_preserves_previous_file(tmp_path, monkeypatch, failure):
                 raise ValueError("format failed")
 
         monkeypatch.setattr(
-            "cli.commands.scan.get_formatter", lambda _fmt: BrokenFormatter()
+            "core.scan_pipeline._get_formatter", lambda _fmt: BrokenFormatter()
         )
     else:
 
@@ -97,6 +107,33 @@ def test_failed_export_preserves_previous_file(tmp_path, monkeypatch, failure):
     )
 
     assert result.exit_code == 1, result.output
-    assert f"{failure} failed" in result.output
+    assert result.stderr.strip() == expected_error
     assert destination.read_bytes() == original
     assert not list(tmp_path.glob(f"{TEMP_PREFIX}*{TEMP_SUFFIX}"))
+
+
+@pytest.mark.parametrize("clipboard_available", [True, False])
+def test_clipboard_output_and_status(tmp_path, monkeypatch, clipboard_available):
+    (tmp_path / "main.py").write_text("print(42)", encoding="utf-8")
+    copied = []
+
+    def copy(self, text):
+        if not clipboard_available:
+            raise RuntimeError("clipboard unavailable")
+        copied.append(text)
+
+    monkeypatch.setattr("core.clipboard.Clipboard.copy", copy)
+
+    result = runner.invoke(
+        app, ["scan", str(tmp_path), "--fmt", "json", "--output", "clipboard"]
+    )
+
+    assert result.stdout == ""
+    if clipboard_available:
+        assert result.exit_code == 0
+        assert result.stderr.startswith("Copied to clipboard.\n")
+        (export,) = copied
+        assert json.loads(export)["files"][0]["content"] == "print(42)"
+    else:
+        assert result.exit_code == 1
+        assert result.stderr.strip() == "Clipboard error: clipboard unavailable"

@@ -1,3 +1,4 @@
+import sys
 from pathlib import Path
 from threading import Thread
 from typing import Annotated
@@ -8,14 +9,13 @@ from rich.console import Console
 from cli.version import __version__
 from core.config_discovery import ConfigDiscovery
 from core.config_reader import ConfigReader
-from core.scanner import BaseScanner
+from core.scan_pipeline import ScanPipelineError, run_pipeline
 from core.update_checker import REQUEST_TIMEOUT_SECONDS, UpdateChecker
 from models import ScanResult, ScanTimer
 from models.scan_template import ScanTemplate
 
-from ..resolve import CliFilters, ScanOptions, resolve_options
+from ..resolve import CliFilters, resolve_options
 from ..types import OutputDest, OutputFormat
-from ..utils import get_formatter, write_output
 
 
 def _print_stats(
@@ -80,50 +80,6 @@ def load_template(config: Path | None, project_root: Path) -> ScanTemplate | Non
     except Exception as exc:
         typer.echo(f"Warning: ignoring discovered config {discovered}: {exc}", err=True)
         return None
-
-
-def run_pipeline(path: Path, options: ScanOptions) -> tuple[ScanResult, float]:
-    """scan -> format -> write. Возвращает результат скана и время вывода."""
-    output_file = options.out_file if options.output == OutputDest.file else None
-    if options.output == OutputDest.file:
-        if output_file is None:
-            typer.echo("--out-file is required when --output=file", err=True)
-            raise typer.Exit(1)
-        try:
-            # Include newly created directories in the first scan as well as later ones.
-            output_file.parent.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            typer.echo(f"Failed to prepare output: {exc}", err=True)
-            raise typer.Exit(1) from exc
-
-    try:
-        scan_result = BaseScanner(output_file=output_file).scan(
-            str(path), options.scan_config
-        )
-    except OSError as exc:
-        typer.echo(f"Scan failed: {exc}", err=True)
-        raise typer.Exit(1) from exc
-    except Exception as exc:
-        typer.echo(f"Unexpected error during scan: {exc}", err=True)
-        raise typer.Exit(1) from exc
-
-    output_timer = ScanTimer()
-    try:
-        write_output(
-            get_formatter(options.fmt),
-            scan_result.directory,
-            options.output,
-            options.out_file,
-        )
-    except typer.Exit:
-        raise
-    except OSError as exc:
-        typer.echo(f"Failed to write output: {exc}", err=True)
-        raise typer.Exit(1) from exc
-    except Exception as exc:
-        typer.echo(f"Failed to format output: {exc}", err=True)
-        raise typer.Exit(1) from exc
-    return scan_result, output_timer.stop()
 
 
 def scan(
@@ -267,7 +223,16 @@ def scan(
         project_root=path,
     )
 
-    scan_result, output_elapsed = run_pipeline(path, options)
+    try:
+        scan_result, output_elapsed = run_pipeline(path, options, stdout=sys.stdout)
+    except ScanPipelineError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+
+    if options.output == OutputDest.file:
+        typer.echo(f"Saved to {options.out_file}", err=True)
+    elif options.output == OutputDest.clipboard:
+        typer.echo("Copied to clipboard.", err=True)
 
     _print_stats(scan_result, output_elapsed, total_timer.stop(), stat)
 
