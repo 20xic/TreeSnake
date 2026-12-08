@@ -70,7 +70,9 @@ def main() -> None:
 
     stage = requested_stage(*history)
     if stage is None:
-        if not increment_since(previous_source, exclude=STABLE_REF):
+        if not increment_since(
+            previous_source, exclude=STABLE_REF, include_refactor=False
+        ):
             return
         stage = "dev"
     if stage not in PRERELEASE_STAGES:

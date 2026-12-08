@@ -301,8 +301,9 @@ release. CI uses `uv version` to update `pyproject.toml` and `uv.lock`, generate
 `Release-Stage: post` publishes a post-release such as `v0.5.3.post1` when the
 range since the last release does not require a regular version bump.
 
-`next` automatically builds a dev version when new Conventional Commits call
-for a bump. From stable `0.5.3`, a fix starts `v0.5.4.dev1`, a feature starts
+`next` automatically builds a dev version for new `fix`, `perf`, `feat`, or
+breaking changes. A regular `refactor` can request a build with `Release-Stage`.
+From stable `0.5.3`, a fix starts `v0.5.4.dev1`, a feature starts
 `v0.6.0.dev1`, and a breaking change starts `v1.0.0.dev1`. Dev binaries are
 available as artifacts from the GitHub Actions run. The GitHub Releases page
 contains stable releases and explicitly requested alpha, beta, and rc builds.

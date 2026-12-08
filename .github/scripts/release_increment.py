@@ -10,7 +10,7 @@ from release_rules import PRERELEASE_STAGES, promotion_candidate, requested_stag
 
 
 def increment_since(
-    start: str | None, *, exclude: str | None = None
+    start: str | None, *, exclude: str | None = None, include_refactor: bool = True
 ) -> VersionIncrement:
     cfg = config.read_cfg()
     commits = git.get_commits(start, args=(f"^{exclude}",) if exclude else ())
@@ -22,6 +22,9 @@ def increment_since(
     )
     if not committer.bump_pattern or not bump_map:
         raise SystemExit("The configured Commitizen rules do not support version bumps")
+    if not include_refactor:
+        # Match ordinary refactors before Commitizen's broader patch rule.
+        bump_map = {r"^refactor(?:\(.+\))?$": None, **bump_map}
 
     messages = (
         commit.message for commit in committer.filter_commits_before_bump(commits)

@@ -81,6 +81,8 @@ def preview_tag(folder, env, tag):
         ("fix: protect output", "0.5.4"),
         ("feat: add output", "0.6.0"),
         ("feat!: replace output", "1.0.0"),
+        ("refactor(scan)!: replace output", "1.0.0"),
+        ("refactor: replace output\n\nBREAKING CHANGE: new output format", "1.0.0"),
     ],
 )
 def test_next_builds_dev_and_main_uses_separate_stable_version(repo, message, expected):
@@ -106,9 +108,24 @@ def test_next_builds_only_for_new_changes_or_an_explicit_stage(repo):
     assert script(folder, env, "release_preview.py") == "0.5.4.dev1"
     preview_tag(folder, env, "v0.5.4.dev1")
     commit(folder, env, "chore: tidy the project")
+    commit(folder, env, "refactor(scan): extract the pipeline")
     assert script(folder, env, "release_preview.py") == ""
     commit(folder, env, "fix: handle another output path")
     assert script(folder, env, "release_preview.py") == "0.5.4.dev2"
+
+
+def test_refactor_can_request_a_preview_and_still_bumps_main(repo):
+    folder, env = repo
+    git(folder, env, "switch", "-c", "next")
+    commit(folder, env, "refactor: extract the pipeline")
+    assert script(folder, env, "release_preview.py") == ""
+
+    commit(folder, env, "chore: request a preview\n\nRelease-Stage: alpha")
+    assert script(folder, env, "release_preview.py") == "0.5.4a1"
+
+    git(folder, env, "switch", "main")
+    git(folder, env, "merge", "--no-ff", "next", "-m", "Merge branch 'next'")
+    assert script(folder, env, "release_increment.py", "0.5.3") == "0.5.4"
 
 
 def test_next_does_not_build_again_for_updates_already_on_main(repo):
