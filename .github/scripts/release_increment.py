@@ -9,9 +9,11 @@ from packaging.version import Version
 from release_rules import PRERELEASE_STAGES, promotion_candidate, requested_stage
 
 
-def increment_since(start: str | None) -> VersionIncrement:
+def increment_since(
+    start: str | None, *, exclude: str | None = None
+) -> VersionIncrement:
     cfg = config.read_cfg()
-    commits = git.get_commits(start)
+    commits = git.get_commits(start, args=(f"^{exclude}",) if exclude else ())
     committer = factory.committer_factory(cfg)
     bump_map = (
         committer.bump_map_major_version_zero

@@ -75,6 +75,84 @@ def preview_tag(folder, env, tag):
     git(folder, env, "switch", "next")
 
 
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("fix: protect output", "0.5.4"),
+        ("feat: add output", "0.6.0"),
+        ("feat!: replace output", "1.0.0"),
+    ],
+)
+def test_next_builds_dev_and_main_uses_separate_stable_version(repo, message, expected):
+    folder, env = repo
+    git(folder, env, "switch", "-c", "next")
+    commit(folder, env, message)
+    preview = script(folder, env, "release_preview.py")
+    assert preview == f"{expected}.dev1"
+    preview_tag(folder, env, f"v{preview}")
+    assert script(folder, env, "release_preview.py") == preview
+
+    git(folder, env, "switch", "main")
+    git(folder, env, "merge", "--no-ff", "next", "-m", "Merge branch 'next'")
+    assert script(folder, env, "release_increment.py", "0.5.3") == expected
+
+
+def test_next_builds_only_for_new_changes_or_an_explicit_stage(repo):
+    folder, env = repo
+    git(folder, env, "switch", "-c", "next")
+    commit(folder, env, "docs: add an example")
+    assert script(folder, env, "release_preview.py") == ""
+    commit(folder, env, "fix: protect output")
+    assert script(folder, env, "release_preview.py") == "0.5.4.dev1"
+    preview_tag(folder, env, "v0.5.4.dev1")
+    commit(folder, env, "chore: tidy the project")
+    assert script(folder, env, "release_preview.py") == ""
+    commit(folder, env, "fix: handle another output path")
+    assert script(folder, env, "release_preview.py") == "0.5.4.dev2"
+
+
+def test_next_does_not_build_again_for_updates_already_on_main(repo):
+    folder, env = repo
+    commit(folder, env, "fix: patch stable output")
+    git(folder, env, "update-ref", "refs/remotes/origin/main", "HEAD")
+    git(folder, env, "switch", "-c", "next")
+    commit(folder, env, "docs: update the example")
+    assert script(folder, env, "release_preview.py") == ""
+
+
+def test_stage_trailers_promote_dev_builds_and_allow_subsequent_dev_builds(repo):
+    folder, env = repo
+    git(folder, env, "switch", "-c", "next")
+    commit(folder, env, "fix: protect output")
+    preview_tag(folder, env, "v0.5.4.dev1")
+
+    for message, version in [
+        ("fix: share first alpha\n\nRelease-Stage: alpha", "0.5.4a1"),
+        ("fix: fix a regression", "0.5.4a2.dev1"),
+        ("fix: cover more output cases", "0.5.4a2.dev2"),
+        ("chore: prepare next alpha\n\nRelease-Stage: alpha", "0.5.4a2"),
+        ("chore: mark beta\n\nRelease-Stage: beta", "0.5.4b1"),
+        ("chore: mark candidate\n\nRelease-Stage: rc", "0.5.4rc1"),
+        ("fix: fix a candidate issue", "0.5.4rc2.dev1"),
+        ("chore: mark second candidate\n\nRelease-Stage: rc", "0.5.4rc2"),
+    ]:
+        commit(folder, env, message)
+        assert script(folder, env, "release_preview.py") == version
+        preview_tag(folder, env, f"v{version}")
+
+
+def test_next_uses_new_base_when_larger_change_is_added(repo):
+    folder, env = repo
+    git(folder, env, "switch", "-c", "next")
+    commit(folder, env, "fix: protect output")
+    preview_tag(folder, env, "v0.5.4.dev1")
+    commit(folder, env, "feat: add output")
+    assert script(folder, env, "release_preview.py") == "0.6.0.dev1"
+    preview_tag(folder, env, "v0.6.0.dev1")
+    commit(folder, env, "fix!: change the output contract")
+    assert script(folder, env, "release_preview.py") == "1.0.0.dev1"
+
+
 def test_breaking_change_raises_target_and_promotes_matching_candidate(repo):
     folder, env = repo
     git(folder, env, "switch", "-c", "next")
@@ -277,9 +355,11 @@ def test_main_skips_superseded_release_without_leaving_remote_tag(
     assert git(remote, env, "tag", "--list", "v0.5.4") == ""
 
 
-def test_binary_build_and_publication_require_a_release_tag():
+def test_builds_tagged_dev_versions_without_publishing_a_github_release():
     workflow = yaml.safe_load(
         (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
     )
     assert workflow["jobs"]["build"]["if"] == "needs.bump.outputs.tag != ''"
-    assert workflow["jobs"]["release"]["if"] == "needs.bump.outputs.tag != ''"
+    assert workflow["jobs"]["release"]["if"] == (
+        "needs.bump.outputs.tag != '' && !contains(needs.bump.outputs.tag, '.dev')"
+    )

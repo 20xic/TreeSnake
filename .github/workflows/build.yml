@@ -96,7 +96,7 @@ jobs:
 
   release:
     needs: [bump, build]
-    if: needs.bump.outputs.tag != ''
+    if: needs.bump.outputs.tag != '' && !contains(needs.bump.outputs.tag, '.dev')
     runs-on: ubuntu-latest
     permissions:
       contents: write

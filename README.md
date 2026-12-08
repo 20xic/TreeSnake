@@ -301,23 +301,28 @@ release. CI uses `uv version` to update `pyproject.toml` and `uv.lock`, generate
 `Release-Stage: post` publishes a post-release such as `v0.5.3.post1` when the
 range since the last release does not require a regular version bump.
 
-`next` publishes experimental builds. Add a `Release-Stage` trailer with `dev`,
-`alpha`, `beta`, or `rc` to a Conventional Commit on `next`. The most recent
-trailer on commits added since the last experimental build takes precedence.
-From stable `0.5.3`, this commit starts `v0.6.0a1`.
+`next` automatically builds a dev version when new Conventional Commits call
+for a bump. From stable `0.5.3`, a fix starts `v0.5.4.dev1`, a feature starts
+`v0.6.0.dev1`, and a breaking change starts `v1.0.0.dev1`. Dev binaries are
+available as artifacts from the GitHub Actions run. The GitHub Releases page
+contains stable releases and explicitly requested alpha, beta, and rc builds.
+For example, the corresponding stable fix uses the separate tag `v0.5.4`.
+
+Add a `Release-Stage` trailer to request `alpha`, `beta`, or `rc`. The most
+recent trailer since the last experimental build takes precedence. An explicit
+`dev` trailer can also request a build from a release-only commit. From stable
+`0.5.3`, this commit starts `v0.6.0a1`.
 
 ```bash
 git commit -m 'feat(scan): add a new output format' --trailer 'Release-Stage: alpha'
 ```
 
-The first experimental build targets the next minor version from `main`, or
-the next major version if the changes include a breaking change. Subsequent
-trailers advance that version, for example `v0.6.0a2` or `v0.6.0rc1`. A new
-breaking change can raise the target to a major release. The tag records the
-release commit with the exact version and lockfile. The `next` branch contains
-the source commits. Pushes without a release run CI, and PyInstaller builds
-binaries for tagged releases. GitHub marks experimental releases as prereleases, and
-TreeSnake's update checker continues to use the latest stable release.
+New fixes on the same base advance the dev counter. After an alpha, beta, or
+rc, the next dev build targets the following prerelease in that stage, for
+example `v0.6.0a2.dev1` after `v0.6.0a1`. A feature or breaking change can raise
+the base version. The tag points to the exact version and lockfile, and the
+`next` branch contains the source commits. PyInstaller builds binaries for
+tagged versions. TreeSnake's update checker uses the latest stable release.
 
 Merge stable fixes from `main` into `next` as needed. When promoting a release
 candidate, a regular merge lets CI find the candidate from its source commit.
