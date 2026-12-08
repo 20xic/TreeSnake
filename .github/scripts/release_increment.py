@@ -7,16 +7,17 @@ from commitizen.version_increment import VersionIncrement
 from commitizen.version_schemes import get_version_scheme
 
 RELEASE_STAGES = {"alpha", "beta", "rc", "dev", "stable", "post"}
+PRERELEASE_STAGES = {"alpha", "beta", "rc", "dev"}
 
 
-def requested_stage(revision_range: str) -> str | None:
+def requested_stage(*revisions: str) -> str | None:
     trailers = subprocess.run(
         [
             "git",
             "log",
             "--topo-order",
             "--format=%(trailers:key=Release-Stage,unfold,separator=%x1f)",
-            revision_range,
+            *revisions,
         ],
         check=True,
         capture_output=True,
@@ -36,25 +37,9 @@ def requested_stage(revision_range: str) -> str | None:
     return None
 
 
-def main(version: str) -> None:
+def increment_since(start: str | None) -> VersionIncrement:
     cfg = config.read_cfg()
-    rules = TagRules.from_settings(cfg.settings)
-    current = get_version_scheme(cfg.settings)(version)
-    tag = rules.find_tag_for(git.get_tags(reachable_only=True), current)
-    stage = requested_stage(f"{tag.name}..HEAD" if tag else "HEAD")
-
-    if current.is_prerelease:
-        if stage == "post":
-            raise SystemExit("Release-Stage: post requires a stable version.")
-        if stage:
-            print(stage)
-        return
-
-    if stage == "post":
-        print(stage)
-        return
-
-    commits = git.get_commits(tag.name if tag else None)
+    commits = git.get_commits(start)
     committer = factory.committer_factory(cfg)
     bump_map = (
         committer.bump_map_major_version_zero
@@ -67,13 +52,33 @@ def main(version: str) -> None:
     messages = (
         commit.message for commit in committer.filter_commits_before_bump(commits)
     )
-    increment = VersionIncrement.get_highest_by_messages(
+    return VersionIncrement.get_highest_by_messages(
         messages, committer.bump_pattern, bump_map
     )
-    if stage and stage != "stable":
-        base = increment.name.lower() if increment else "patch"
-        print(base, stage)
-    elif increment:
+
+
+def main(version: str) -> None:
+    cfg = config.read_cfg()
+    rules = TagRules.from_settings(cfg.settings)
+    current = get_version_scheme(cfg.settings)(version)
+    tag = rules.find_tag_for(git.get_tags(reachable_only=True), current)
+    stage = requested_stage("--first-parent", f"{tag.name}..HEAD" if tag else "HEAD")
+    if stage in PRERELEASE_STAGES:
+        raise SystemExit(f"Release-Stage: {stage} is published from next.")
+
+    if current.is_prerelease:
+        if stage == "post":
+            raise SystemExit("Release-Stage: post requires a stable version.")
+        if stage == "stable":
+            print(stage)
+        return
+
+    if stage == "post":
+        print(stage)
+        return
+
+    increment = increment_since(tag.name if tag else None)
+    if increment:
         print(increment.name.lower())
 
 

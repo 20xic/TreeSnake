@@ -2,12 +2,11 @@ name: Build and Release
 
 on:
   push:
-    branches: [main]
+    branches: [main, next]
 
-# Один релизный прогон за раз: два быстрых пуша в main не должны
-# одновременно бампать версию и создавать релиз.
+# Каждый канал последовательно назначает версии своим релизам.
 concurrency:
-  group: release
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 permissions:
@@ -44,28 +43,28 @@ jobs:
         id: bump
         shell: bash
         run: |
-          current_version=$(uv version --short)
-          plan=$(uv run --locked python .github/scripts/release_increment.py "$current_version")
           ref=$(git rev-parse HEAD)
-          if [[ -z "$plan" ]]; then
+          prerelease=false
+          if [[ "$GITHUB_REF_NAME" == next ]]; then
+            prerelease=true
+            version=$(uv run --locked python .github/scripts/release_preview.py)
+            message="chore(release): publish v$version from next"
+          else
+            current_version=$(uv version --short)
+            bump=$(uv run --locked python .github/scripts/release_increment.py "$current_version")
+            version=""
+            if [[ -n "$bump" ]]; then
+              version=$(uv version --bump "$bump" --dry-run --no-sync --short)
+            fi
+            message="chore(release): bump version $current_version → $version"
+          fi
+          if [[ -z "$version" ]]; then
             echo "No release requested for these commits"
             printf 'ref=%s\n' "$ref" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          read -r -a bumps <<< "$plan"
-          bump_args=()
-          for bump in "${bumps[@]}"; do
-            bump_args+=(--bump "$bump")
-          done
-          prerelease=false
-          case "${bumps[-1]}" in
-            alpha|beta|rc|dev) prerelease=true ;;
-          esac
-
-          version=$(uv version "${bump_args[@]}" --dry-run --no-sync --short)
           tag="v$version"
-          message="chore(release): bump version $current_version → $version"
 
           # При повторном запуске используем уже опубликованный релизный коммит.
           if tagged_ref=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}"); then
@@ -77,13 +76,20 @@ jobs:
           else
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            if [[ "$prerelease" == true ]]; then
+              git switch --detach "$ref"
+            fi
 
-            uv version "${bump_args[@]}" --no-sync
+            uv version "$version" --no-sync
             uv run --locked python .github/scripts/release_changelog.py "$tag"
             git add pyproject.toml uv.lock CHANGELOG.md
             git commit -m "$message"
             git tag -a "$tag" -m "$message"
-            git push --atomic origin HEAD:refs/heads/main "refs/tags/$tag"
+            if [[ "$prerelease" == true ]]; then
+              git push origin "refs/tags/$tag"
+            else
+              git push --atomic origin HEAD:refs/heads/main "refs/tags/$tag"
+            fi
             ref=$(git rev-parse HEAD)
           fi
           printf 'ref=%s\ntag=%s\nprerelease=%s\n' "$ref" "$tag" "$prerelease" >> "$GITHUB_OUTPUT"
@@ -176,6 +182,7 @@ jobs:
           target_commitish: ${{ needs.bump.outputs.ref }}
           draft: false
           prerelease: ${{ needs.bump.outputs.prerelease }}
+          make_latest: ${{ needs.bump.outputs.prerelease == 'true' && 'false' || 'true' }}
           generate_release_notes: true
           files: |
             dist/treesnake.exe/treesnake.exe

@@ -274,30 +274,37 @@ Commit messages follow [Conventional Commits](https://www.conventionalcommits.or
 (`feat(scan): ...`, `fix(formatter): ...`, `docs: ...`) and are checked by
 `cz check` in CI and by the `commit-msg` hook locally.
 
-Releases are automatic. After CI passes on `main`, Commitizen reads the commits
+`main` publishes stable releases. After CI passes, Commitizen reads the commits
 since the current version's tag. `fix`, `perf`, and `refactor` trigger a patch,
 `feat` triggers a minor release, and `BREAKING CHANGE` or `!` triggers a major
-release. `uv version --bump` updates `pyproject.toml` and `uv.lock`, and
-Commitizen updates `CHANGELOG.md`. CI pushes the release commit and its tag
-together, builds the binaries, and publishes them on GitHub.
+release. CI uses `uv version` to update `pyproject.toml` and `uv.lock`, generates
+`CHANGELOG.md` with Commitizen, and pushes the release commit and tag together.
+`Release-Stage: post` publishes a post-release such as `v0.5.3.post1`.
 
-To choose a release stage, add a `Release-Stage` Git trailer to a Conventional
-Commit that reaches `main`. The most recent stage trailer since the last version
-tag takes precedence. For example, from `0.5.3` this commit starts `v0.6.0a1`.
+`next` publishes experimental builds. Add a `Release-Stage` trailer with `dev`,
+`alpha`, `beta`, or `rc` to a Conventional Commit on `next`. The most recent
+trailer on commits added since the last experimental build takes precedence.
+From stable `0.5.3`, this commit starts `v0.6.0a1`.
 
 ```bash
 git commit -m 'feat(scan): add a new output format' --trailer 'Release-Stage: alpha'
 ```
 
-The supported stages are `dev`, `alpha`, `beta`, `rc`, `stable`, and `post`.
-The first prerelease uses the major, minor, or patch bump inferred from the
-commits, with patch as the default. During a prerelease, pushes without a stage
-still run CI and build the binaries. A new stage trailer advances the same
-target version, such as `v0.6.0a2` for a second `alpha`, `v0.6.0rc1` for `rc`, or
-`v0.6.0` for `stable`. A `chore(release)` commit can carry the trailer even when
-it has no feature or fix. GitHub marks `dev`, `alpha`, `beta`, and `rc` as
-prereleases. `post` follows a stable release and increments only the `.postN`
-suffix.
+The first experimental build targets the next minor version from `main`, or
+the next major version if the changes include a breaking change. Subsequent
+trailers advance the same version, for example `v0.6.0a2` or `v0.6.0rc1`. The
+tag records the release commit with the exact version and lockfile. The `next`
+branch contains the source commits. Pushes without a stage still run CI and
+build the binaries. GitHub marks experimental releases as prereleases, and
+TreeSnake's update checker continues to use the latest stable release.
+
+Merge stable fixes from `main` into `next` as needed. When the experimental
+version is ready, merge the relevant code into `main` through a pull request.
+A Conventional Commit such as `feat: release the new output format` selects
+the stable minor version. For squash merges, use the Conventional Commit as
+the title and leave the experimental trailer out of the squash message. After
+`main` reaches the tested version, the next stage request starts a new version
+series.
 
 Use `uv version --short` to print the current version or
 `uv version --bump patch --dry-run` to preview a local bump.
