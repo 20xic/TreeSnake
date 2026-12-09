@@ -1,5 +1,7 @@
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 import pytest
 
@@ -372,3 +374,49 @@ class TestParallelReading:
         second = scanner.scan(str(tmp_path), empty_config)
 
         assert self._flatten(first.directory) == self._flatten(second.directory)
+
+    def test_concurrent_scans_keep_their_own_pending_files(
+        self, tmp_path, empty_config, monkeypatch
+    ):
+        first_dir = tmp_path / "first"
+        nested_dir = first_dir / "nested"
+        nested_dir.mkdir(parents=True)
+        (first_dir / "a.txt").write_text("first root", encoding="utf-8")
+        (nested_dir / "b.txt").write_text("first nested", encoding="utf-8")
+        second_dir = tmp_path / "second"
+        second_dir.mkdir()
+        (second_dir / "z.txt").write_text("second last", encoding="utf-8")
+        (second_dir / "a.txt").write_text("second first", encoding="utf-8")
+
+        scanner = BaseScanner(workers=2)
+        first_waiting = Event()
+        resume_first = Event()
+        scan_recursive = scanner._scan_recursive
+
+        def pause_nested_scan(path, *args):
+            if path == str(nested_dir):
+                # The root file is queued before the sorted walk reaches this directory.
+                first_waiting.set()
+                if not resume_first.wait(timeout=10):
+                    raise TimeoutError("The first scan was not resumed")
+            return scan_recursive(path, *args)
+
+        monkeypatch.setattr(scanner, "_scan_recursive", pause_nested_scan)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first_future = pool.submit(scanner.scan, str(first_dir), empty_config)
+            try:
+                assert first_waiting.wait(timeout=10)
+                second_future = pool.submit(scanner.scan, str(second_dir), empty_config)
+                second = second_future.result(timeout=10)
+            finally:
+                resume_first.set()
+            first = first_future.result(timeout=10)
+
+        assert self._flatten(first.directory) == [
+            ("a.txt", "first root"),
+            ("b.txt", "first nested"),
+        ]
+        assert self._flatten(second.directory) == [
+            ("a.txt", "second first"),
+            ("z.txt", "second last"),
+        ]

@@ -26,6 +26,9 @@ PRIVATE_KEY_SUFFIXES = (".key", ".pem", ".p12", ".pfx", ".ppk")
 # ThreadPoolExecutor; больше — нет смысла, упираемся в диск.
 DEFAULT_WORKERS = min(32, (os.cpu_count() or 1) + 4)
 
+# (File-заглушка в дереве, путь, размер) — заполняется на обходе
+type _PendingRead = tuple[File, str, int]
+
 
 def _too_large_placeholder(size: int) -> str:
     return f"[File too large: {size} bytes]"
@@ -67,15 +70,13 @@ class BaseScanner(IScanner):
         self._output_file = (
             os.path.normcase(output_file.resolve()) if output_file is not None else None
         )
-        # (File-заглушка в дереве, путь, размер) — заполняется на обходе
-        self._pending: list[tuple[File, str, int]] = []
 
     def scan(self, path: str, config: ScanConfig) -> ScanResult:
         timer = ScanTimer()
         rules = CompiledRules.from_config(config)
-        self._pending = []
-        directory = self._scan_recursive(os.path.normpath(path), rules)
-        self._read_pending()
+        pending: list[_PendingRead] = []
+        directory = self._scan_recursive(os.path.normpath(path), rules, pending)
+        self._read_pending(pending)
         elapsed = timer.stop()
         file_count, dir_count = self._count(directory)
         return ScanResult(
@@ -86,7 +87,11 @@ class BaseScanner(IScanner):
         )
 
     def _scan_recursive(
-        self, path: str, rules: CompiledRules, depth: int = 0
+        self,
+        path: str,
+        rules: CompiledRules,
+        pending: list[_PendingRead],
+        depth: int = 0,
     ) -> Directory:
         name = os.path.basename(path)
 
@@ -110,19 +115,21 @@ class BaseScanner(IScanner):
             if _skip_entry(entry.name):
                 continue
             if entry.is_file(follow_symlinks=False):
-                file = self._collect_file(entry, rules)
+                file = self._collect_file(entry, rules, pending)
                 if file is not None:
                     files.append(file)
             elif entry.is_dir(follow_symlinks=False):
                 if os.name == "nt" and Path(entry.path).is_junction():
                     continue
-                subdir = self._collect_dir(entry, rules, depth)
+                subdir = self._collect_dir(entry, rules, pending, depth)
                 if subdir is not None:
                     subdirectories.append(subdir)
 
         return Directory(name=name, files=files, subdirectories=subdirectories)
 
-    def _collect_file(self, entry: os.DirEntry, rules: CompiledRules) -> File | None:
+    def _collect_file(
+        self, entry: os.DirEntry, rules: CompiledRules, pending: list[_PendingRead]
+    ) -> File | None:
         name = entry.name
         normalized = name.casefold()
         if normalized in PRIVATE_KEY_NAMES or normalized.endswith(PRIVATE_KEY_SUFFIXES):
@@ -142,7 +149,7 @@ class BaseScanner(IScanner):
             return File(name=name, content=_too_large_placeholder(size), size=size)
 
         file = File(name=name, content="", size=size)
-        self._pending.append((file, entry.path, size))
+        pending.append((file, entry.path, size))
         return file
 
     def _is_output_file(self, path: str) -> bool:
@@ -159,12 +166,11 @@ class BaseScanner(IScanner):
         except OSError:
             return False
 
-    def _read_pending(self) -> None:
-        pending, self._pending = self._pending, []
+    def _read_pending(self, pending: list[_PendingRead]) -> None:
         if not pending:
             return
 
-        def read(item: tuple[File, str, int]) -> str:
+        def read(item: _PendingRead) -> str:
             _, path, size = item
             return self._file_reader.read(path, size).content
 
@@ -179,7 +185,11 @@ class BaseScanner(IScanner):
             file.content = content
 
     def _collect_dir(
-        self, entry: os.DirEntry, rules: CompiledRules, depth: int
+        self,
+        entry: os.DirEntry,
+        rules: CompiledRules,
+        pending: list[_PendingRead],
+        depth: int,
     ) -> Directory | None:
         name = entry.name
         if rules.exclude_dirs.matches(name):
@@ -188,7 +198,7 @@ class BaseScanner(IScanner):
             return None
         if rules.exclude_content_dirs.matches(name):
             return Directory(name=name)
-        return self._scan_recursive(entry.path, rules, depth + 1)
+        return self._scan_recursive(entry.path, rules, pending, depth + 1)
 
     def _count(self, directory: Directory) -> tuple[int, int]:
         file_count = len(directory.files)
