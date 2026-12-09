@@ -15,6 +15,49 @@ def _disable_update_check(monkeypatch):
     monkeypatch.setattr("core.update_checker.UpdateChecker.check", lambda self: None)
 
 
+def test_invalid_explicit_config_stops_scan(tmp_path):
+    (tmp_path / "treesnake.json").write_text("{}", encoding="utf-8")
+    config = tmp_path / "broken.json"
+    config.write_text("{invalid json", encoding="utf-8")
+    destination = tmp_path / "context.txt"
+
+    result = runner.invoke(
+        app,
+        [
+            "scan",
+            str(tmp_path),
+            "--config",
+            str(config),
+            "--output",
+            "file",
+            "--out-file",
+            str(destination),
+        ],
+    )
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert result.stderr.startswith("Failed to read config: ")
+    assert not destination.exists()
+
+
+def test_invalid_discovered_config_warns_and_scans(tmp_path):
+    config = tmp_path / "treesnake.json"
+    config.write_text("{invalid json", encoding="utf-8")
+    (tmp_path / "example.py").write_text("print(42)", encoding="utf-8")
+
+    result = runner.invoke(app, ["scan", str(tmp_path), "--fmt", "json"])
+
+    assert result.exit_code == 0
+    assert result.stderr.startswith(
+        f"Warning: ignoring discovered config {config.resolve()}: "
+    )
+    files = {
+        file["name"]: file["content"] for file in json.loads(result.stdout)["files"]
+    }
+    assert files["example.py"] == "print(42)"
+
+
 def test_repeat_export_excludes_only_its_destination(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     project = tmp_path / "project"

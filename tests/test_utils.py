@@ -1,4 +1,4 @@
-from cli.utils import apply_gitignore
+from core.scan_options import apply_gitignore
 from models import ScanConfig
 
 

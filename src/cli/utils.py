@@ -1,6 +1,3 @@
-from pathlib import Path
-
-from core.gitignore_parser import GitignoreParser
 from models import ScanConfig
 
 
@@ -18,37 +15,6 @@ def build_config(**fields: list[str] | int | None) -> ScanConfig:
         **{
             key: _split_values(value) if isinstance(value, list) else value
             for key, value in fields.items()
-        }
-    )
-
-
-def _dedupe(values: list[str]) -> list[str]:
-    seen: set[str] = set()
-    result: list[str] = []
-    for value in values:
-        if value not in seen:
-            seen.add(value)
-            result.append(value)
-    return result
-
-
-def apply_gitignore(scan_config: ScanConfig, project_root: Path) -> ScanConfig:
-    """Additively merges `<project_root>/.gitignore` patterns into
-    exclude_dirs/exclude_files. Never removes anything the caller already
-    set (via CLI flags or a config file) — only adds to it. Returns the
-    same config unchanged if there's no .gitignore or it has no usable
-    patterns."""
-    gitignore_path = project_root / ".gitignore"
-    if gitignore_path.is_symlink() or not gitignore_path.is_file():
-        return scan_config
-
-    patterns = GitignoreParser().parse(str(gitignore_path))
-    if not patterns.dirs and not patterns.files:
-        return scan_config
-
-    return scan_config.model_copy(
-        update={
-            "exclude_dirs": _dedupe([*scan_config.exclude_dirs, *patterns.dirs]),
-            "exclude_files": _dedupe([*scan_config.exclude_files, *patterns.files]),
+            if value is not None and value != []
         }
     )

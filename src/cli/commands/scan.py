@@ -7,15 +7,13 @@ import typer
 from rich.console import Console
 
 from cli.version import __version__
-from core.config_discovery import ConfigDiscovery
-from core.config_reader import ConfigReader
+from core.scan_options import ScanConfigError, prepare_scan_options
 from core.scan_pipeline import ScanPipelineError, run_pipeline
 from core.update_checker import REQUEST_TIMEOUT_SECONDS, UpdateChecker
 from models import ScanResult, ScanTimer
-from models.scan_template import ScanTemplate
 
-from ..resolve import CliFilters, resolve_options
 from ..types import OutputDest, OutputFormat
+from ..utils import build_config
 
 
 def _print_stats(
@@ -56,30 +54,6 @@ def _print_update_notice(
         f"  {update_checker.release_url}",
         style="yellow",
     )
-
-
-def load_template(config: Path | None, project_root: Path) -> ScanTemplate | None:
-    """Явный `--config` обязан прочитаться (иначе выход с ошибкой);
-    автоматически найденный — лишь предупреждение, скан идёт с дефолтами."""
-    if config is not None:
-        config = config.resolve()
-        if not config.exists():
-            typer.echo(f"Config file not found: {config}", err=True)
-            raise typer.Exit(1)
-        try:
-            return ConfigReader().read(str(config))
-        except Exception as exc:
-            typer.echo(f"Failed to read config: {exc}", err=True)
-            raise typer.Exit(1) from exc
-
-    discovered = ConfigDiscovery().find(str(project_root))
-    if discovered is None:
-        return None
-    try:
-        return ConfigReader().read(discovered)
-    except Exception as exc:
-        typer.echo(f"Warning: ignoring discovered config {discovered}: {exc}", err=True)
-        return None
 
 
 def scan(
@@ -202,26 +176,31 @@ def scan(
         typer.echo(f"Path does not exist or is not a directory: {path}", err=True)
         raise typer.Exit(1)
 
-    template = load_template(config, path)
-    options = resolve_options(
-        template,
-        CliFilters(
-            exclude_dirs=exclude_dirs or [],
-            exclude_files=exclude_files or [],
-            exclude_content_dirs=exclude_content_dirs or [],
-            exclude_content_files=exclude_content_files or [],
-            include_dirs=include_dirs or [],
-            include_files=include_files or [],
-            max_depth=max_depth,
-            max_file_size=max_file_size,
-        ),
-        only_tree=only_tree,
-        use_gitignore=use_gitignore,
-        fmt=fmt,
-        output=output,
-        out_file=out_file,
-        project_root=path,
+    overrides = build_config(
+        exclude_dirs=exclude_dirs,
+        exclude_files=exclude_files,
+        exclude_content_dirs=exclude_content_dirs,
+        exclude_content_files=exclude_content_files,
+        include_dirs=include_dirs,
+        include_files=include_files,
+        max_depth=max_depth,
+        max_file_size=max_file_size,
     )
+    try:
+        options = prepare_scan_options(
+            path,
+            config=config,
+            overrides=overrides,
+            only_tree=only_tree,
+            use_gitignore=use_gitignore,
+            fmt=fmt,
+            output=output,
+            out_file=out_file,
+            on_warning=lambda message: typer.echo(f"Warning: {message}", err=True),
+        )
+    except ScanConfigError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
 
     try:
         scan_result, output_elapsed = run_pipeline(path, options, stdout=sys.stdout)
