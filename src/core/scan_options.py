@@ -7,7 +7,7 @@ from models.scan_template import ScanTemplate
 
 from .config_discovery import ConfigDiscovery
 from .config_reader import ConfigReader
-from .gitignore_parser import GitignoreParser
+from .gitignore_parser import load_gitignore
 
 
 class ScanConfigError(Exception):
@@ -40,28 +40,6 @@ def _load_template(
         return None
 
 
-def apply_gitignore(scan_config: ScanConfig, project_root: Path) -> ScanConfig:
-    """Append project .gitignore patterns to the resolved exclusions."""
-    gitignore_path = project_root / ".gitignore"
-    if gitignore_path.is_symlink() or not gitignore_path.is_file():
-        return scan_config
-
-    patterns = GitignoreParser().parse(str(gitignore_path))
-    if not patterns.dirs and not patterns.files:
-        return scan_config
-
-    return scan_config.model_copy(
-        update={
-            "exclude_dirs": list(
-                dict.fromkeys([*scan_config.exclude_dirs, *patterns.dirs])
-            ),
-            "exclude_files": list(
-                dict.fromkeys([*scan_config.exclude_files, *patterns.files])
-            ),
-        }
-    )
-
-
 def resolve_options(
     template: ScanTemplate | None,
     overrides: ScanConfig | None = None,
@@ -85,8 +63,7 @@ def resolve_options(
 
     if use_gitignore is None:
         use_gitignore = template.use_gitignore if template is not None else True
-    if use_gitignore:
-        scan_config = apply_gitignore(scan_config, project_root)
+    gitignore = load_gitignore(project_root) if use_gitignore else None
 
     if fmt is None:
         fmt = OutputFormat(template.mode) if template else OutputFormat.default
@@ -96,7 +73,11 @@ def resolve_options(
         out_file = Path(template.out_file)
 
     return ScanOptions(
-        scan_config=scan_config, fmt=fmt, output=output, out_file=out_file
+        scan_config=scan_config,
+        fmt=fmt,
+        output=output,
+        out_file=out_file,
+        gitignore=gitignore,
     )
 
 

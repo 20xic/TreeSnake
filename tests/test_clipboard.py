@@ -30,10 +30,18 @@ class TestWindowsClipboard:
             patch("ctypes.wintypes", mock_wintypes, create=True),
             patch.dict(sys.modules, {"ctypes.wintypes": mock_wintypes}),
             patch("ctypes.memmove") as mock_memmove,
+            patch.object(sys, "platform", "win32"),
         ):
             mock_windll.kernel32 = mock_kernel32
             mock_windll.user32 = mock_user32
             yield mock_kernel32, mock_user32, mock_memmove
+
+    def test_copy_reports_unavailable_off_windows(self):
+        with (
+            patch.object(sys, "platform", "linux"),
+            pytest.raises(RuntimeError, match="only available on Windows"),
+        ):
+            WindowsClipboard().copy("hello")
 
     def test_copy_calls_open_clipboard(self, win_mocks):
         _, user32, _ = win_mocks

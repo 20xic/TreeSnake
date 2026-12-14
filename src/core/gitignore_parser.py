@@ -1,6 +1,32 @@
 from pathlib import Path
 from typing import NamedTuple
 
+from pathspec import GitIgnoreSpec
+from pathspec.patterns.gitignore import GitIgnorePatternError
+from pathspec.patterns.gitignore.spec import GitIgnoreSpecPattern
+
+
+def load_gitignore(project_root: Path) -> GitIgnoreSpec | None:
+    """Compile the scan root's .gitignore for matching relative paths."""
+    path = project_root / ".gitignore"
+    if path.is_symlink() or not path.is_file():
+        return None
+
+    patterns = []
+    try:
+        with path.open(encoding="utf-8", errors="surrogateescape") as stream:
+            for line in stream:
+                try:
+                    pattern = GitIgnoreSpecPattern(line)
+                except GitIgnorePatternError:
+                    continue
+                if pattern.include is not None:
+                    patterns.append(pattern)
+    except OSError:
+        return None
+
+    return GitIgnoreSpec(patterns) if patterns else None
+
 
 class GitignorePatterns(NamedTuple):
     dirs: list[str]
@@ -8,7 +34,7 @@ class GitignorePatterns(NamedTuple):
 
 
 class GitignoreParser:
-    """Best-effort parser for .gitignore-style ignore files.
+    """Read .treesnakeignore as the existing TreeSnake name filters.
 
     Treesnake's RuleSet only matches a bare item name at a single
     directory level (no path awareness — see core/rule.py), so this

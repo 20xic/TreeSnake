@@ -1,17 +1,17 @@
 import os
 import stat
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-from typing import TextIO
+from typing import IO
 
 TEMP_PREFIX = ".treesnake-write-"
 TEMP_SUFFIX = ".tmp"
 
 
 @contextmanager
-def atomic_text_writer(path: Path) -> Iterator[TextIO]:
+def atomic_text_writer(path: Path) -> Generator[IO[str], None, None]:
     """Publish the new contents only after the writer closes successfully."""
     try:
         existing_mode = path.lstat().st_mode

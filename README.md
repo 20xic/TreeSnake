@@ -244,8 +244,12 @@ exclude_content_files = ["*.log", "*.lock"]
 
 Each CLI option overrides its corresponding setting. For example,
 `--exclude-file` replaces the configured `exclude_files` list and keeps
-`exclude_dirs`. When enabled, `.gitignore` adds to the resulting file and
-directory exclusions. `--only-tree` applies those filters and skips file contents.
+`exclude_dirs`. When enabled, the `.gitignore` at the scan root adds path-based
+exclusions. Patterns such as `docs/draft.txt` match relative to that root, and
+`/build/` matches only the root `build` directory. A later rule such as
+`!docs/keep.txt` can re-include a file when its parent directories are included.
+Exclusions set through the config or CLI still apply. `--only-tree` applies the
+filters and skips file contents.
 
 Supported formats: `.env`, `.yml`, `.yaml`, `.toml`, `.json`.
 

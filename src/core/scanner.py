@@ -3,6 +3,8 @@ from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from pathspec import GitIgnoreSpec
+
 from models import Directory, File, ScanConfig, ScanResult, ScanTimer
 
 from .atomic_file import TEMP_PREFIX, TEMP_SUFFIX
@@ -64,12 +66,14 @@ class BaseScanner(IScanner):
         workers: int = DEFAULT_WORKERS,
         *,
         output_file: Path | None = None,
+        gitignore: GitIgnoreSpec | None = None,
     ):
         self._file_reader = file_reader or FileReader()
         self._workers = max(1, workers)
         self._output_file = (
             os.path.normcase(output_file.resolve()) if output_file is not None else None
         )
+        self._gitignore = gitignore
 
     def scan(self, path: str, config: ScanConfig) -> ScanResult:
         timer = ScanTimer()
@@ -92,6 +96,7 @@ class BaseScanner(IScanner):
         rules: CompiledRules,
         pending: list[_PendingRead],
         depth: int = 0,
+        relative_dir: str = "",
     ) -> Directory:
         name = os.path.basename(path)
 
@@ -115,17 +120,28 @@ class BaseScanner(IScanner):
             if _skip_entry(entry.name):
                 continue
             if entry.is_file(follow_symlinks=False):
+                if self._is_ignored(f"{relative_dir}{entry.name}"):
+                    continue
                 file = self._collect_file(entry, rules, pending)
                 if file is not None:
                     files.append(file)
             elif entry.is_dir(follow_symlinks=False):
                 if os.name == "nt" and Path(entry.path).is_junction():
                     continue
-                subdir = self._collect_dir(entry, rules, pending, depth)
+                child_dir = f"{relative_dir}{entry.name}/"
+                if self._is_ignored(child_dir):
+                    continue
+                subdir = self._collect_dir(entry, rules, pending, depth, child_dir)
                 if subdir is not None:
                     subdirectories.append(subdir)
 
         return Directory(name=name, files=files, subdirectories=subdirectories)
+
+    def _is_ignored(self, relative_path: str) -> bool:
+        # Paths already use '/' on every platform, so preserve literal backslashes.
+        return self._gitignore is not None and self._gitignore.match_file(
+            relative_path, separators=()
+        )
 
     def _collect_file(
         self, entry: os.DirEntry, rules: CompiledRules, pending: list[_PendingRead]
@@ -190,6 +206,7 @@ class BaseScanner(IScanner):
         rules: CompiledRules,
         pending: list[_PendingRead],
         depth: int,
+        relative_dir: str,
     ) -> Directory | None:
         name = entry.name
         if rules.exclude_dirs.matches(name):
@@ -198,7 +215,7 @@ class BaseScanner(IScanner):
             return None
         if rules.exclude_content_dirs.matches(name):
             return Directory(name=name)
-        return self._scan_recursive(entry.path, rules, pending, depth + 1)
+        return self._scan_recursive(entry.path, rules, pending, depth + 1, relative_dir)
 
     def _count(self, directory: Directory) -> tuple[int, int]:
         file_count = len(directory.files)

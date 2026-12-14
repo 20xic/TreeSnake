@@ -137,8 +137,8 @@ def scan(
         typer.Option(
             "--gitignore/--no-gitignore",
             help=(
-                "Add patterns from the project's .gitignore to the resolved file and "
-                "directory exclusions. Overrides use_gitignore in the config. "
+                "Apply .gitignore patterns from the scan root in addition to the "
+                "configured exclusions. Overrides use_gitignore in the config. "
                 "Enabled by default when unset on the CLI and in the config."
             ),
         ),

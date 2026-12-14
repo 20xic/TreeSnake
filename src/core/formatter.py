@@ -2,7 +2,7 @@ import io
 import json
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
-from typing import TextIO
+from typing import IO
 from xml.sax.saxutils import quoteattr
 
 from models import Directory, File
@@ -27,7 +27,7 @@ class IFormatter(ABC):
     вызывайте `write()` напрямую, чтобы не держать весь вывод в памяти."""
 
     @abstractmethod
-    def write(self, directory: Directory, stream: TextIO) -> None:
+    def write(self, directory: Directory, stream: IO[str]) -> None:
         raise NotImplementedError
 
     def format(self, directory: Directory) -> str:
@@ -39,10 +39,10 @@ class IFormatter(ABC):
 class DefaultFormatter(IFormatter):
     """Human-readable text with indentation."""
 
-    def write(self, directory: Directory, stream: TextIO) -> None:
+    def write(self, directory: Directory, stream: IO[str]) -> None:
         self._write_dir(directory, "", stream)
 
-    def _write_dir(self, directory: Directory, prefix: str, stream: TextIO) -> None:
+    def _write_dir(self, directory: Directory, prefix: str, stream: IO[str]) -> None:
         stream.write(f"{prefix}📁 {directory.name}/\n")
 
         items: list[File | Directory] = [*directory.files, *directory.subdirectories]
@@ -61,7 +61,7 @@ class DefaultFormatter(IFormatter):
                 self._write_dir(item, child_prefix, stream)
 
     @staticmethod
-    def _write_content(content: str, prefix: str, stream: TextIO) -> None:
+    def _write_content(content: str, prefix: str, stream: IO[str]) -> None:
         lines = content.splitlines()
         body, last = lines[:-1], lines[-1]
         if body:
@@ -75,7 +75,7 @@ class LLMFormatter(IFormatter):
 
     FILE_SEPARATOR = "---"
 
-    def write(self, directory: Directory, stream: TextIO) -> None:
+    def write(self, directory: Directory, stream: IO[str]) -> None:
         for path, current in walk(directory):
             if not current.files and not current.subdirectories:
                 stream.write(f"# {path}/\n{self.FILE_SEPARATOR}\n")
@@ -104,7 +104,7 @@ class XmlFormatter(IFormatter):
 
     INDENT = "  "
 
-    def write(self, directory: Directory, stream: TextIO) -> None:
+    def write(self, directory: Directory, stream: IO[str]) -> None:
         stream.write('<?xml version="1.0" encoding="UTF-8"?>\n')
         self._write_dir(directory, directory.name, 0, stream, tag="project")
 
@@ -113,7 +113,7 @@ class XmlFormatter(IFormatter):
         directory: Directory,
         path: str,
         depth: int,
-        stream: TextIO,
+        stream: IO[str],
         tag: str = "directory",
     ) -> None:
         indent = self.INDENT * depth
@@ -128,7 +128,7 @@ class XmlFormatter(IFormatter):
             self._write_dir(subdir, f"{path}/{subdir.name}", depth + 1, stream)
         stream.write(f"{indent}</{tag}>\n")
 
-    def _write_file(self, file: File, path: str, depth: int, stream: TextIO) -> None:
+    def _write_file(self, file: File, path: str, depth: int, stream: IO[str]) -> None:
         indent = self.INDENT * depth
         attrs = f'name={quoteattr(file.name)} path={quoteattr(path)} size="{file.size}"'
         if not file.content:
@@ -165,7 +165,7 @@ class JsonStringFormatter(IFormatter):
         self._indent = indent
         self._json_formatter = JsonFormatter()
 
-    def write(self, directory: Directory, stream: TextIO) -> None:
+    def write(self, directory: Directory, stream: IO[str]) -> None:
         json.dump(
             self._json_formatter.format(directory),
             stream,

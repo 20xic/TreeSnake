@@ -22,6 +22,64 @@ def _subdir_names(output: str) -> set[str]:
     return {s["name"] for s in data["subdirectories"]}
 
 
+def _file_paths(directory, prefix="") -> set[str]:
+    paths = {f"{prefix}{file['name']}" for file in directory["files"]}
+    for subdir in directory["subdirectories"]:
+        paths.update(_file_paths(subdir, f"{prefix}{subdir['name']}/"))
+    return paths
+
+
+@pytest.mark.parametrize(
+    ("patterns", "files", "expected", "extra_args"),
+    [
+        pytest.param(
+            "reports/draft.txt\nassets/tmp/\n",
+            {
+                "reports/draft.txt",
+                "archive/reports/draft.txt",
+                "assets/tmp/data.txt",
+                "archive/assets/tmp/data.txt",
+            },
+            {"archive/reports/draft.txt", "archive/assets/tmp/data.txt"},
+            [],
+            id="relative-paths",
+        ),
+        pytest.param(
+            "/root.txt\n/cache/\n",
+            {"root.txt", "nested/root.txt", "cache/data.txt", "nested/cache/data.txt"},
+            {"nested/root.txt", "nested/cache/data.txt"},
+            [],
+            id="root-anchors",
+        ),
+        pytest.param(
+            "*.log\n!nested/keep*.log\nnested/keep-latest.log\n!private.log\n",
+            {"error.log", "private.log", "nested/keep.log", "nested/keep-latest.log"},
+            {"nested/keep.log"},
+            ["--exclude-file", "private.log"],
+            id="ordered-negations-and-cli-exclusions",
+        ),
+        pytest.param(
+            "cache/\n!cache/keep.txt\noutput/*\n!output/keep.txt\n",
+            {"cache/keep.txt", "output/keep.txt", "output/drop.txt"},
+            {"output/keep.txt"},
+            [],
+            id="ignored-parent-pruning",
+        ),
+    ],
+)
+def test_scan_uses_gitignore_paths(tmp_path, patterns, files, expected, extra_args):
+    (tmp_path / ".gitignore").write_text(patterns, encoding="utf-8")
+    for name in files:
+        file = tmp_path / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("example", encoding="utf-8")
+
+    result = runner.invoke(app, ["scan", str(tmp_path), "--fmt", "json", *extra_args])
+
+    assert result.exit_code == 0, result.stderr
+    assert _file_paths(json.loads(result.stdout)) == expected | {".gitignore"}
+
+
 class TestScanUseGitignoreResolution:
     def _make_project(self, tmp_path):
         (tmp_path / "src").mkdir()

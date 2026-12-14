@@ -1,5 +1,6 @@
 import platform
 import subprocess
+import sys
 from abc import ABC, abstractmethod
 
 
@@ -11,6 +12,9 @@ class IClipboard(ABC):
 
 class WindowsClipboard(IClipboard):
     def copy(self, text: str) -> None:
+        if sys.platform != "win32":
+            raise RuntimeError("Windows clipboard is only available on Windows")
+
         try:
             import ctypes
             import ctypes.wintypes

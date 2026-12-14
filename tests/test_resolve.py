@@ -89,18 +89,21 @@ class TestResolveOptions:
 
         options = resolve_options(template, project_root=tmp_path)
 
-        assert "build" not in options.scan_config.exclude_dirs
+        assert options.gitignore is None
 
     def test_gitignore_flag_overrides_template(self, tmp_path, template):
         (tmp_path / ".gitignore").write_text("build/\n", encoding="utf-8")
 
         options = resolve_options(template, use_gitignore=True, project_root=tmp_path)
 
-        assert "build" in options.scan_config.exclude_dirs
+        assert options.scan_config == template.config
+        assert options.gitignore is not None
+        assert options.gitignore.match_file("build/")
 
     def test_gitignore_enabled_by_default_without_template(self, tmp_path):
         (tmp_path / ".gitignore").write_text("build/\n", encoding="utf-8")
 
         options = resolve_options(None, project_root=tmp_path)
 
-        assert "build" in options.scan_config.exclude_dirs
+        assert options.gitignore is not None
+        assert options.gitignore.match_file("build/")

@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 
+from pathspec import GitIgnoreSpec
+
 from .scan_config import ScanConfig
 
 
@@ -24,3 +26,4 @@ class ScanOptions:
     fmt: OutputFormat
     output: OutputDest
     out_file: Path | None
+    gitignore: GitIgnoreSpec | None = None

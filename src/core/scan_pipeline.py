@@ -1,5 +1,5 @@
 from pathlib import Path
-from typing import TextIO
+from typing import IO
 
 from models import Directory, ScanResult, ScanTimer
 from models.scan_options import OutputDest, OutputFormat, ScanOptions
@@ -35,7 +35,7 @@ def _write_output(
     directory: Directory,
     dest: OutputDest,
     output_file: Path | None,
-    stdout: TextIO,
+    stdout: IO[str],
 ) -> None:
     if dest == OutputDest.stdout:
         formatter.write(directory, stdout)
@@ -51,7 +51,7 @@ def _write_output(
 
 
 def run_pipeline(
-    path: Path, options: ScanOptions, *, stdout: TextIO
+    path: Path, options: ScanOptions, *, stdout: IO[str]
 ) -> tuple[ScanResult, float]:
     """Return the scan result and the time spent formatting and writing it."""
     output_file = options.out_file if options.output == OutputDest.file else None
@@ -65,7 +65,7 @@ def run_pipeline(
             raise ScanPipelineError(f"Failed to prepare output: {exc}") from exc
 
     try:
-        result = BaseScanner(output_file=output_file).scan(
+        result = BaseScanner(gitignore=options.gitignore, output_file=output_file).scan(
             str(path), options.scan_config
         )
     except OSError as exc:
