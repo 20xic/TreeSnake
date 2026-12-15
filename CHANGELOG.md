@@ -3,6 +3,20 @@
 All notable changes to this project will be documented in this file.
 Entries are generated from [Conventional Commits](https://www.conventionalcommits.org/) by Commitizen.
 
+## v0.5.4.dev3 (2026-12-15)
+
+### Fix
+
+- **scan**: honor path and negation rules in gitignore
+- **scan**: preserve config fields when overriding filters
+- preserve scan output and existing config files
+
+### Refactor
+
+- **scan**: move option preparation out of the CLI
+- **scan**: keep pending reads local to each scan
+- **scan**: extract the scan pipeline from Typer
+
 ## v0.5.3 (2026-09-20)
 
 ### Fix
